@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"log/slog"
-	v1 "things/api/greeter/v1"
+	v1 "things/api/gen/greeter/v1"
 	grpcin "things/internal/modules/greeter/adapter/inbound/grpc"
 	"things/internal/modules/greeter/adapter/inbound/job"
 	"things/internal/modules/greeter/adapter/outbound/memory"

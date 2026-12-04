@@ -3,7 +3,7 @@ package grpc
 import (
 	"context"
 
-	v1 "things/api/greeter/v1"
+	v1 "things/api/gen/greeter/v1"
 	"things/internal/modules/greeter/application/port/in"
 )
 

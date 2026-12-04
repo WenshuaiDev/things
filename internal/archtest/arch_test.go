@@ -88,7 +88,7 @@ func checkService(t *testing.T, path, imp string) {
 	if imp == "things/internal/services/"+svc || strings.HasPrefix(imp, "things/internal/services/"+svc+"/") {
 		return
 	}
-	if strings.HasPrefix(imp, "things/internal/platform/") || strings.HasPrefix(imp, "things/api/") {
+	if strings.HasPrefix(imp, "things/internal/platform/") || strings.HasPrefix(imp, "things/api/gen/") {
 		return
 	}
 	if strings.HasPrefix(imp, "things/internal/modules/") {
@@ -119,7 +119,7 @@ func checkModule(t *testing.T, path, imp string) {
 		t.Errorf("domain package %s imported non-stdlib package %s", path, imp)
 	}
 	if strings.HasPrefix(inModule, "/application") {
-		if strings.Contains(imp, "/adapter/") || strings.HasPrefix(imp, "things/api/") || strings.Contains(imp, "/transport/") {
+		if strings.Contains(imp, "/adapter/") || strings.HasPrefix(imp, "things/api/gen/") || strings.Contains(imp, "/transport/") {
 			t.Errorf("application package %s imported forbidden package %s", path, imp)
 		}
 	}

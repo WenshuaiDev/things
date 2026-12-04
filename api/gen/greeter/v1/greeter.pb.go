@@ -2,9 +2,9 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        (unknown)
-// source: api/greeter/v1/greeter.proto
+// source: greeter/v1/greeter.proto
 
-package v1
+package greeterv1
 
 import (
 	_ "google.golang.org/genproto/googleapis/api/annotations"
@@ -31,7 +31,7 @@ type GreetRequest struct {
 
 func (x *GreetRequest) Reset() {
 	*x = GreetRequest{}
-	mi := &file_api_greeter_v1_greeter_proto_msgTypes[0]
+	mi := &file_greeter_v1_greeter_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -43,7 +43,7 @@ func (x *GreetRequest) String() string {
 func (*GreetRequest) ProtoMessage() {}
 
 func (x *GreetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_greeter_v1_greeter_proto_msgTypes[0]
+	mi := &file_greeter_v1_greeter_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -56,7 +56,7 @@ func (x *GreetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GreetRequest.ProtoReflect.Descriptor instead.
 func (*GreetRequest) Descriptor() ([]byte, []int) {
-	return file_api_greeter_v1_greeter_proto_rawDescGZIP(), []int{0}
+	return file_greeter_v1_greeter_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *GreetRequest) GetName() string {
@@ -76,7 +76,7 @@ type GreetReply struct {
 
 func (x *GreetReply) Reset() {
 	*x = GreetReply{}
-	mi := &file_api_greeter_v1_greeter_proto_msgTypes[1]
+	mi := &file_greeter_v1_greeter_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -88,7 +88,7 @@ func (x *GreetReply) String() string {
 func (*GreetReply) ProtoMessage() {}
 
 func (x *GreetReply) ProtoReflect() protoreflect.Message {
-	mi := &file_api_greeter_v1_greeter_proto_msgTypes[1]
+	mi := &file_greeter_v1_greeter_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -101,7 +101,7 @@ func (x *GreetReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GreetReply.ProtoReflect.Descriptor instead.
 func (*GreetReply) Descriptor() ([]byte, []int) {
-	return file_api_greeter_v1_greeter_proto_rawDescGZIP(), []int{1}
+	return file_greeter_v1_greeter_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *GreetReply) GetMessage() string {
@@ -118,11 +118,11 @@ func (x *GreetReply) GetCount() int64 {
 	return 0
 }
 
-var File_api_greeter_v1_greeter_proto protoreflect.FileDescriptor
+var File_greeter_v1_greeter_proto protoreflect.FileDescriptor
 
-const file_api_greeter_v1_greeter_proto_rawDesc = "" +
+const file_greeter_v1_greeter_proto_rawDesc = "" +
 	"\n" +
-	"\x1capi/greeter/v1/greeter.proto\x12\n" +
+	"\x18greeter/v1/greeter.proto\x12\n" +
 	"greeter.v1\x1a\x1cgoogle/api/annotations.proto\"\"\n" +
 	"\fGreetRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"<\n" +
@@ -131,26 +131,26 @@ const file_api_greeter_v1_greeter_proto_rawDesc = "" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x03R\x05count2`\n" +
 	"\aGreeter\x12U\n" +
-	"\x05Greet\x12\x18.greeter.v1.GreetRequest\x1a\x16.greeter.v1.GreetReply\"\x1a\x82\xd3\xe4\x93\x02\x14\x12\x12/v1/greeter/{name}B\x1aZ\x18things/api/greeter/v1;v1b\x06proto3"
+	"\x05Greet\x12\x18.greeter.v1.GreetRequest\x1a\x16.greeter.v1.GreetReply\"\x1a\x82\xd3\xe4\x93\x02\x14\x12\x12/v1/greeter/{name}B%Z#things/api/gen/greeter/v1;greeterv1b\x06proto3"
 
 var (
-	file_api_greeter_v1_greeter_proto_rawDescOnce sync.Once
-	file_api_greeter_v1_greeter_proto_rawDescData []byte
+	file_greeter_v1_greeter_proto_rawDescOnce sync.Once
+	file_greeter_v1_greeter_proto_rawDescData []byte
 )
 
-func file_api_greeter_v1_greeter_proto_rawDescGZIP() []byte {
-	file_api_greeter_v1_greeter_proto_rawDescOnce.Do(func() {
-		file_api_greeter_v1_greeter_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_api_greeter_v1_greeter_proto_rawDesc), len(file_api_greeter_v1_greeter_proto_rawDesc)))
+func file_greeter_v1_greeter_proto_rawDescGZIP() []byte {
+	file_greeter_v1_greeter_proto_rawDescOnce.Do(func() {
+		file_greeter_v1_greeter_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_greeter_v1_greeter_proto_rawDesc), len(file_greeter_v1_greeter_proto_rawDesc)))
 	})
-	return file_api_greeter_v1_greeter_proto_rawDescData
+	return file_greeter_v1_greeter_proto_rawDescData
 }
 
-var file_api_greeter_v1_greeter_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
-var file_api_greeter_v1_greeter_proto_goTypes = []any{
+var file_greeter_v1_greeter_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_greeter_v1_greeter_proto_goTypes = []any{
 	(*GreetRequest)(nil), // 0: greeter.v1.GreetRequest
 	(*GreetReply)(nil),   // 1: greeter.v1.GreetReply
 }
-var file_api_greeter_v1_greeter_proto_depIdxs = []int32{
+var file_greeter_v1_greeter_proto_depIdxs = []int32{
 	0, // 0: greeter.v1.Greeter.Greet:input_type -> greeter.v1.GreetRequest
 	1, // 1: greeter.v1.Greeter.Greet:output_type -> greeter.v1.GreetReply
 	1, // [1:2] is the sub-list for method output_type
@@ -160,26 +160,26 @@ var file_api_greeter_v1_greeter_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for field type_name
 }
 
-func init() { file_api_greeter_v1_greeter_proto_init() }
-func file_api_greeter_v1_greeter_proto_init() {
-	if File_api_greeter_v1_greeter_proto != nil {
+func init() { file_greeter_v1_greeter_proto_init() }
+func file_greeter_v1_greeter_proto_init() {
+	if File_greeter_v1_greeter_proto != nil {
 		return
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_greeter_v1_greeter_proto_rawDesc), len(file_api_greeter_v1_greeter_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_greeter_v1_greeter_proto_rawDesc), len(file_greeter_v1_greeter_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_api_greeter_v1_greeter_proto_goTypes,
-		DependencyIndexes: file_api_greeter_v1_greeter_proto_depIdxs,
-		MessageInfos:      file_api_greeter_v1_greeter_proto_msgTypes,
+		GoTypes:           file_greeter_v1_greeter_proto_goTypes,
+		DependencyIndexes: file_greeter_v1_greeter_proto_depIdxs,
+		MessageInfos:      file_greeter_v1_greeter_proto_msgTypes,
 	}.Build()
-	File_api_greeter_v1_greeter_proto = out.File
-	file_api_greeter_v1_greeter_proto_goTypes = nil
-	file_api_greeter_v1_greeter_proto_depIdxs = nil
+	File_greeter_v1_greeter_proto = out.File
+	file_greeter_v1_greeter_proto_goTypes = nil
+	file_greeter_v1_greeter_proto_depIdxs = nil
 }

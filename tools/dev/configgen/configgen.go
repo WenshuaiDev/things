@@ -1,8 +1,7 @@
-package main
+package configgen
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,19 +17,6 @@ import (
 var schemas = map[string]func() any{
 	"apiserver": func() any { return &apiserver.Config{} },
 	"worker":    func() any { return &worker.Config{} },
-}
-
-func main() {
-	env := flag.String("env", "local", "environment name")
-	svc := flag.String("svc", "", "service name")
-	check := flag.Bool("check", false, "validate without writing")
-	configs := flag.String("configs", "configs", "config source directory")
-	out := flag.String("out", ".runtime/config", "output directory")
-	flag.Parse()
-	if err := Generate(*configs, *out, *env, *svc, *check); err != nil {
-		fmt.Fprintln(os.Stderr, "configgen:", err)
-		os.Exit(1)
-	}
 }
 
 func Generate(configs, out, env, svcFilter string, check bool) error {

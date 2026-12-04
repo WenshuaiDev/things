@@ -15,9 +15,9 @@ npm run test:watch
 也可以在仓库根目录运行：
 
 ```bash
-make web-dev
-make web-build
-make web-test
+./dev web dev
+./dev web build
+./dev test web
 ```
 
-本地开发配置由仓库根目录的 `make config` 生成到 `.env.local`。
+本地开发配置由仓库根目录的 `./dev config` 生成到 `.env.local`。

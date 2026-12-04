@@ -4,7 +4,7 @@ package greeter.v1;
 
 import "google/api/annotations.proto";
 
-option go_package = "things/api/greeter/v1;v1";
+option go_package = "things/api/gen/greeter/v1;greeterv1";
 
 service Greeter {
   rpc Greet(GreetRequest) returns (GreetReply) {

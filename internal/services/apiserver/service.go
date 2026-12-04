@@ -1,7 +1,7 @@
 package apiserver
 
 import (
-	v1 "things/api/greeter/v1"
+	v1 "things/api/gen/greeter/v1"
 	"things/internal/modules/greeter"
 	"things/internal/platform/config"
 	platformlog "things/internal/platform/log"

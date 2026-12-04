@@ -2,9 +2,9 @@
 // versions:
 // - protoc-gen-go-http v3.0.0
 // - protoc             (unknown)
-// source: api/greeter/v1/greeter.proto
+// source: greeter/v1/greeter.proto
 
-package v1
+package greeterv1
 
 import (
 	context "context"

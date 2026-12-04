@@ -2,9 +2,9 @@
 // versions:
 // - protoc-gen-go-grpc v1.6.1
 // - protoc             (unknown)
-// source: api/greeter/v1/greeter.proto
+// source: greeter/v1/greeter.proto
 
-package v1
+package greeterv1
 
 import (
 	context "context"
@@ -117,5 +117,5 @@ var Greeter_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "api/greeter/v1/greeter.proto",
+	Metadata: "greeter/v1/greeter.proto",
 }
