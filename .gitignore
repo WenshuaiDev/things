@@ -1,0 +1,6 @@
+.DS_Store
+.runtime/
+web/node_modules/
+web/dist/
+web/.env.local
+web/.env.*.local

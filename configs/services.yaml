@@ -1,0 +1,3 @@
+apiserver: [log, http, grpc, greeter]
+worker: [log, job, greeter]
+web: []

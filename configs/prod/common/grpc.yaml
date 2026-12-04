@@ -1,0 +1,2 @@
+grpc:
+  timeout: 5s

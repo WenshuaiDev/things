@@ -1,0 +1,3 @@
+job:
+  interval: 60s
+  concurrency: 4
