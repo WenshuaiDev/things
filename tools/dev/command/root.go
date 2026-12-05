@@ -41,12 +41,11 @@ func NewRoot() *cobra.Command {
 }
 
 func Execute() error {
-	return NewRoot().Execute()
-}
-
-func runtime(cmd *cobra.Command, fn func() error) error {
-	cmd.SilenceUsage = true
-	return fn()
+	cmd, err := NewRoot().ExecuteC()
+	if err != nil {
+		return fmt.Errorf("%s · %w", strings.Join(append([]string{cmd.CommandPath()}, cmd.Flags().Args()...), " "), err)
+	}
+	return nil
 }
 
 func env(cmd *cobra.Command) string {

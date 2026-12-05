@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run typecheck && npm run build:vite",
+    "typecheck": "tsc -b",
+    "build:vite": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",

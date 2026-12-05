@@ -6,41 +6,46 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"things/tools/dev/runner"
 )
 
 func newAPICommand() *cobra.Command {
+	generate := func(t *task) step {
+		return t.external("从 api/proto 生成 Go、gRPC、HTTP 代码", "api", "go", "tool", "-modfile=../tools.mod", "buf", "generate")
+	}
 	cmd := &cobra.Command{
 		Use:   "api",
 		Short: "生成 protobuf Go 代码",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runtime(cmd, generateAPI)
-		},
+		RunE: runtime(func(t *task, _ *cobra.Command, _ []string) (string, error) {
+			_, err := t.steps([]step{generate(t)})
+			return "API 代码已生成到 api/gen/", err
+		}),
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "check",
 		Short: "检查生成代码与当前提交一致",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runtime(cmd, func() error {
-				if err := generateAPI(); err != nil {
-					return err
-				}
-				output, err := exec.Command("git", "status", "--porcelain", "--", "api/gen").Output()
-				if err != nil {
-					return fmt.Errorf("check api/gen git status: %w", err)
-				}
-				if strings.TrimSpace(string(output)) != "" {
-					return fmt.Errorf("api/gen has uncommitted generated changes; run `./dev api` and commit the result:\n%s", strings.TrimSpace(string(output)))
-				}
-				return nil
+		RunE: runtime(func(t *task, _ *cobra.Command, _ []string) (string, error) {
+			_, err := t.steps([]step{
+				generate(t),
+				{"检查 api/gen/ 的 Git 状态", t.checkGeneratedAPI},
 			})
-		},
+			return "api/gen/ 生成代码与提交一致", err
+		}),
 	})
 	return cmd
 }
 
-func generateAPI() error {
-	return runner.Run("api", "go", "tool", "-modfile=../tools.mod", "buf", "generate")
+func (t *task) checkGeneratedAPI() error {
+	git := exec.Command("git", "status", "--porcelain", "--untracked-files=all", "--", "api/gen")
+	git.Stderr = t.errOut
+	output, err := git.Output()
+	if err != nil {
+		return err
+	}
+	if changes := strings.TrimRight(string(output), "\n"); changes != "" {
+		fmt.Fprintln(t.errOut, changes)
+		return fmt.Errorf("api/gen/ 有未提交的生成文件，请核对并提交")
+	}
+	return nil
 }

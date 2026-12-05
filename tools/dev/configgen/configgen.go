@@ -19,7 +19,23 @@ var schemas = map[string]func() any{
 	"worker":    func() any { return &worker.Config{} },
 }
 
-func Generate(configs, out, env, svcFilter string, check bool) error {
+// ServiceResult records completed writes even if a later write for this service fails.
+type ServiceResult struct {
+	Service      string
+	Index, Total int
+	Written      []string
+	Err          error
+}
+
+func (r *ServiceResult) write(path string, data []byte) error {
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	r.Written = append(r.Written, path)
+	return nil
+}
+
+func Generate(configs, out, env, svcFilter string, check bool, report func(ServiceResult)) error {
 	if env == "base" {
 		return fmt.Errorf("unknown env %q", env)
 	}
@@ -43,9 +59,14 @@ func Generate(configs, out, env, svcFilter string, check bool) error {
 	}
 	sort.Strings(names)
 	var errs []error
-	for _, svc := range names {
-		if err := generateService(configs, out, env, svc, declared[svc], check); err != nil {
-			errs = append(errs, fmt.Errorf("%s/%s: %w", env, svc, err))
+	for i, svc := range names {
+		result := ServiceResult{Service: svc, Index: i + 1, Total: len(names)}
+		result.Err = generateService(configs, out, env, declared[svc], check, &result)
+		if result.Err != nil {
+			errs = append(errs, fmt.Errorf("%s/%s: %w", env, svc, result.Err))
+		}
+		if report != nil {
+			report(result)
 		}
 	}
 	return errors.Join(errs...)
@@ -63,7 +84,8 @@ func loadServices(path string) (map[string][]string, error) {
 	return services, nil
 }
 
-func generateService(configs, out, env, svc string, fragments []string, check bool) error {
+func generateService(configs, out, env string, fragments []string, check bool, result *ServiceResult) error {
+	svc := result.Service
 	merged := map[string]interface{}{}
 	var sources []string
 	add := func(rel string, required bool, fragment string) error {
@@ -134,16 +156,16 @@ func generateService(configs, out, env, svc string, fragments []string, check bo
 	}
 	if svc == "web" {
 		text := header + dotenv(merged)
-		if err := os.WriteFile(filepath.Join(dir, "web.env"), []byte(text), 0o644); err != nil {
+		if err := result.write(filepath.Join(dir, "web.env"), []byte(text)); err != nil {
 			return err
 		}
-		return os.WriteFile(filepath.Join("web", ".env.local"), []byte(dotenv(merged)), 0o644)
+		return result.write(filepath.Join("web", ".env.local"), []byte(dotenv(merged)))
 	}
 	b, err := yaml.Marshal(merged)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, svc+".yaml"), append([]byte(header), b...), 0o644)
+	return result.write(filepath.Join(dir, svc+".yaml"), append([]byte(header), b...))
 }
 
 func readMap(path string) (map[string]interface{}, bool, error) {

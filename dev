@@ -1,4 +1,8 @@
 #!/bin/sh
-cd "$(dirname "$0")" || exit 1
-go build -o .runtime/tools/dev ./tools/dev || exit 1
+cd "$(dirname "$0")" || { echo '[失败] dev · 无法进入项目目录' >&2; exit 1; }
+go build -o .runtime/tools/dev ./tools/dev || {
+    build_status=$?
+    echo "[失败] dev · 编译开发 CLI 失败 · 退出码 $build_status" >&2
+    exit "$build_status"
+}
 exec .runtime/tools/dev "$@"

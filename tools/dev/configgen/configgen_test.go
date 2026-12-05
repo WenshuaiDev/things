@@ -37,7 +37,7 @@ func fixture(t *testing.T) string {
 func TestGenerateMergesAllLayers(t *testing.T) {
 	root := fixture(t)
 	out := t.TempDir()
-	if err := Generate(root, out, "test", "apiserver", false); err != nil {
+	if err := Generate(root, out, "test", "apiserver", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(out, "test", "apiserver.yaml"))
@@ -59,7 +59,7 @@ func TestUndeclaredFragmentIsFiltered(t *testing.T) {
 	root := fixture(t)
 	writeFile(t, root, "test/common/http.yaml", "http:\n  timeout: 9s\n")
 	out := t.TempDir()
-	if err := Generate(root, out, "test", "worker", false); err != nil {
+	if err := Generate(root, out, "test", "worker", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(out, "test", "worker.yaml"))
@@ -74,7 +74,7 @@ func TestUndeclaredFragmentIsFiltered(t *testing.T) {
 func TestStrictValidationRejectsUnknownKey(t *testing.T) {
 	root := fixture(t)
 	writeFile(t, root, "test/apiserver.yaml", "bogus: true\n")
-	if err := Generate(root, t.TempDir(), "test", "apiserver", true); err == nil || !strings.Contains(err.Error(), "strict schema") {
+	if err := Generate(root, t.TempDir(), "test", "apiserver", true, nil); err == nil || !strings.Contains(err.Error(), "strict schema") {
 		t.Fatalf("expected strict validation error, got %v", err)
 	}
 }
@@ -82,7 +82,7 @@ func TestStrictValidationRejectsUnknownKey(t *testing.T) {
 func TestStrictValidationRejectsTypeMismatch(t *testing.T) {
 	root := fixture(t)
 	writeFile(t, root, "test/worker.yaml", "job:\n  concurrency: abc\n")
-	if err := Generate(root, t.TempDir(), "test", "worker", true); err == nil || !strings.Contains(err.Error(), "strict schema") {
+	if err := Generate(root, t.TempDir(), "test", "worker", true, nil); err == nil || !strings.Contains(err.Error(), "strict schema") {
 		t.Fatalf("expected type mismatch error, got %v", err)
 	}
 }
@@ -90,7 +90,7 @@ func TestStrictValidationRejectsTypeMismatch(t *testing.T) {
 func TestStrictValidationRejectsInvalidDuration(t *testing.T) {
 	root := fixture(t)
 	writeFile(t, root, "test/worker.yaml", "job:\n  interval: nope\n")
-	if err := Generate(root, t.TempDir(), "test", "worker", true); err == nil || !strings.Contains(err.Error(), "strict schema") {
+	if err := Generate(root, t.TempDir(), "test", "worker", true, nil); err == nil || !strings.Contains(err.Error(), "strict schema") {
 		t.Fatalf("expected invalid duration error, got %v", err)
 	}
 }
@@ -98,7 +98,7 @@ func TestStrictValidationRejectsInvalidDuration(t *testing.T) {
 func TestStrictValidationRejectsInvalidValue(t *testing.T) {
 	root := fixture(t)
 	writeFile(t, root, "test/common/log.yaml", "log:\n  level: verbose\n")
-	if err := Generate(root, t.TempDir(), "test", "worker", true); err == nil || !strings.Contains(err.Error(), `level "verbose" is invalid`) {
+	if err := Generate(root, t.TempDir(), "test", "worker", true, nil); err == nil || !strings.Contains(err.Error(), `level "verbose" is invalid`) {
 		t.Fatalf("expected invalid value error, got %v", err)
 	}
 }
@@ -106,7 +106,7 @@ func TestStrictValidationRejectsInvalidValue(t *testing.T) {
 func TestMissingDeclaredFragmentFails(t *testing.T) {
 	root := fixture(t)
 	writeFile(t, root, "services.yaml", "worker: [missing]\n")
-	if err := Generate(root, t.TempDir(), "test", "worker", true); err == nil || !strings.Contains(err.Error(), "missing from base/common") {
+	if err := Generate(root, t.TempDir(), "test", "worker", true, nil); err == nil || !strings.Contains(err.Error(), "missing from base/common") {
 		t.Fatalf("expected missing fragment error, got %v", err)
 	}
 }
@@ -114,11 +114,11 @@ func TestMissingDeclaredFragmentFails(t *testing.T) {
 func TestWebValidation(t *testing.T) {
 	root := fixture(t)
 	writeFile(t, root, "test/web.yaml", "BAD_KEY: nope\n")
-	if err := Generate(root, t.TempDir(), "test", "web", true); err == nil || !strings.Contains(err.Error(), "VITE_") {
+	if err := Generate(root, t.TempDir(), "test", "web", true, nil); err == nil || !strings.Contains(err.Error(), "VITE_") {
 		t.Fatalf("expected web key error, got %v", err)
 	}
 	writeFile(t, root, "test/web.yaml", "VITE_NESTED:\n  child: nope\n")
-	if err := Generate(root, t.TempDir(), "test", "web", true); err == nil || !strings.Contains(err.Error(), "scalar") {
+	if err := Generate(root, t.TempDir(), "test", "web", true, nil); err == nil || !strings.Contains(err.Error(), "scalar") {
 		t.Fatalf("expected scalar error, got %v", err)
 	}
 }
@@ -126,7 +126,7 @@ func TestWebValidation(t *testing.T) {
 func TestCheckDoesNotWrite(t *testing.T) {
 	root := fixture(t)
 	out := t.TempDir()
-	if err := Generate(root, out, "test", "", true); err != nil {
+	if err := Generate(root, out, "test", "", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(out)

@@ -8,9 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 type ExitError struct {
@@ -19,7 +22,7 @@ type ExitError struct {
 }
 
 func (e *ExitError) Error() string {
-	return fmt.Sprintf("%s exited with status %d", e.Name, e.Code)
+	return fmt.Sprintf("%s 退出码 %d", e.Name, e.Code)
 }
 
 func commandError(name string, err error) error {
@@ -28,6 +31,9 @@ func commandError(name string, err error) error {
 		code := exitErr.ExitCode()
 		if code < 0 {
 			code = 1
+			if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+				code = 128 + int(status.Signal())
+			}
 		}
 		return &ExitError{Name: name, Code: code}
 	}
@@ -39,14 +45,18 @@ func ExitCode(err error) (int, bool) {
 	if errors.As(err, &exitErr) {
 		return exitErr.Code, true
 	}
+	var child *exec.ExitError
+	if errors.As(err, &child) && child.ExitCode() > 0 {
+		return child.ExitCode(), true
+	}
 	return 0, false
 }
 
-func Run(dir, name string, args ...string) error {
+func Run(stdout, stderr io.Writer, dir, name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 	cmd.Stdin = os.Stdin
 	if err := cmd.Run(); err != nil {
 		return commandError(name, err)
@@ -55,133 +65,169 @@ func Run(dir, name string, args ...string) error {
 }
 
 type Process struct {
-	Name    string
-	Dir     string
-	Command string
-	Args    []string
+	Name, Dir, Command string
+	Args               []string
+	Interactive        bool
 }
 
 type result struct {
-	index int
-	err   error
+	name string
+	err  error
 }
 
-func Supervise(processes []Process) error {
-	return supervise(processes, os.Stdout)
+// processLog serializes lifecycle messages with the live output of all children.
+type processLog struct {
+	out io.Writer
+	mu  sync.Mutex
 }
 
-func supervise(processes []Process, output io.Writer) error {
-	if len(processes) == 0 {
-		return fmt.Errorf("no processes to supervise")
+func (l *processLog) line(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	fmt.Fprintf(l.out, format+"\n", args...)
+}
+
+// A standalone Vite session needs the foreground terminal for keyboard shortcuts.
+// Give it that terminal while keeping its entire npm process tree in its own group.
+func foregroundTerminal() bool {
+	pgrp, err := unix.IoctlGetInt(int(os.Stdin.Fd()), unix.TIOCGPGRP)
+	return err == nil && pgrp == syscall.Getpgrp()
+}
+
+func restoreTerminal() error {
+	// tcsetpgrp from the supervising (background) group would otherwise stop it.
+	ignored := signal.Ignored(syscall.SIGTTOU)
+	signal.Ignore(syscall.SIGTTOU)
+	if !ignored {
+		defer signal.Reset(syscall.SIGTTOU)
 	}
-	cmds := make([]*exec.Cmd, len(processes))
-	results := make(chan result, len(processes))
-	var outputMu sync.Mutex
-	var copyMu sync.WaitGroup
+	return unix.IoctlSetPointerInt(int(os.Stdin.Fd()), unix.TIOCSPGRP, syscall.Getpgrp())
+}
+
+func (p Process) start(log *processLog, exited chan<- result, streams *sync.WaitGroup) (*exec.Cmd, error) {
+	cmd := exec.Command(p.Command, p.Args...)
+	cmd.Dir = p.Dir
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if p.Interactive {
+		cmd.Stdin = os.Stdin
+		cmd.SysProcAttr.Foreground = foregroundTerminal()
+		cmd.SysProcAttr.Ctty = int(os.Stdin.Fd())
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stdout, cmd.Stderr = writer, writer
+	err = cmd.Start()
+	writer.Close()
+	if err != nil {
+		reader.Close()
+		if cmd.SysProcAttr.Foreground {
+			err = errors.Join(err, restoreTerminal())
+		}
+		return nil, err
+	}
+	log.line("      %s 进程已启动 · PID %d", p.Name, cmd.Process.Pid)
+	streams.Add(1)
+	go func() {
+		defer streams.Done()
+		defer reader.Close()
+		lines := bufio.NewReader(reader)
+		for {
+			line, err := lines.ReadString('\n')
+			if line != "" {
+				log.line("[%s] %s", p.Name, strings.TrimSuffix(line, "\n"))
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	go func() { exited <- result{name: p.Name, err: cmd.Wait()} }()
+	return cmd, nil
+}
+
+func Supervise(processes []Process, output io.Writer) (string, error) {
+	if len(processes) == 0 {
+		return "", fmt.Errorf("没有待启动的进程")
+	}
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(signals)
 
-	for i, process := range processes {
-		cmd := exec.Command(process.Command, process.Args...)
-		cmd.Dir = process.Dir
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		stdout, err := cmd.StdoutPipe()
+	log := &processLog{out: output}
+	exited := make(chan result, len(processes))
+	var streams sync.WaitGroup
+	var children []*exec.Cmd
+	foreground := false
+	var names []string
+	var cause error
+	var reason string
+	for _, p := range processes {
+		log.line("      启动 %s · %s %s", p.Name, p.Command, strings.Join(p.Args, " "))
+		c, err := p.start(log, exited, &streams)
 		if err != nil {
-			return err
+			cause = fmt.Errorf("启动 %s · %w", p.Name, err)
+			break
 		}
-		stderr, err := cmd.StderrPipe()
-		if err != nil {
-			return err
-		}
-		if err := cmd.Start(); err != nil {
-			terminateStarted(cmds[:i])
-			return fmt.Errorf("start %s: %w", process.Name, err)
-		}
-		cmds[i] = cmd
-		copyMu.Add(2)
-		go copyPrefixed(stdout, process.Name, output, &outputMu, &copyMu)
-		go copyPrefixed(stderr, process.Name, output, &outputMu, &copyMu)
-		go func(index int, cmd *exec.Cmd) {
-			results <- result{index: index, err: cmd.Wait()}
-		}(i, cmd)
+		foreground = foreground || c.SysProcAttr.Foreground
+		children = append(children, c)
+		names = append(names, p.Name)
+	}
+	if len(children) == 0 {
+		return "", cause
 	}
 
-	interrupted := false
-	first := result{index: -1}
-	select {
-	case sig := <-signals:
-		interrupted = sig == syscall.SIGINT || sig == syscall.SIGTERM
-	case first = <-results:
-	}
-
-	for _, cmd := range cmds {
-		terminate(cmd)
-	}
-
-	received := make([]bool, len(cmds))
-	count := 0
-	if first.index >= 0 {
-		received[first.index] = true
-		count++
-	}
-	timer := time.NewTimer(5 * time.Second)
-	killed := false
-	for count < len(cmds) {
+	pending := len(children)
+	if cause == nil {
 		select {
-		case r := <-results:
-			if !received[r.index] {
-				received[r.index] = true
-				count++
-			}
-		case <-timer.C:
-			if !killed {
-				killed = true
-				for _, cmd := range cmds {
-					kill(cmd)
+		case sig := <-signals:
+			reason = "收到停止信号 " + sig.String()
+		case first := <-exited:
+			pending--
+			reason = first.name + " 正常退出（退出码 0）"
+			if first.err != nil {
+				cause = commandError(first.name, first.err)
+				var exit *exec.ExitError
+				if foreground && errors.As(first.err, &exit) && exit.Sys().(syscall.WaitStatus).Signal() == syscall.SIGINT {
+					reason, cause = "前台进程收到中断（Ctrl+C）", nil
 				}
 			}
 		}
 	}
-	copyMu.Wait()
-
-	if interrupted {
-		return nil
+	if foreground {
+		if err := restoreTerminal(); err != nil {
+			cause = errors.Join(cause, fmt.Errorf("恢复前台终端 · %w", err))
+		}
 	}
-	if first.index >= 0 && first.err != nil {
-		return commandError(processes[first.index].Name, first.err)
+	stopping := reason
+	if cause != nil {
+		stopping = cause.Error()
 	}
-	return nil
-}
-
-func copyPrefixed(reader io.Reader, name string, output io.Writer, outputMu *sync.Mutex, wg *sync.WaitGroup) {
-	defer wg.Done()
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 4096), 1024*1024)
-	prefix := "[" + name + "] "
-	for scanner.Scan() {
-		outputMu.Lock()
-		fmt.Fprintln(output, prefix+scanner.Text())
-		outputMu.Unlock()
+	log.line("      %s · 正在结束进程", stopping)
+	for _, c := range children {
+		_ = syscall.Kill(-c.Process.Pid, syscall.SIGTERM)
 	}
-}
-
-func terminateStarted(cmds []*exec.Cmd) {
-	for _, cmd := range cmds {
-		terminate(cmd)
+	drained := make(chan struct{})
+	go func() { streams.Wait(); close(drained) }()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for pending > 0 || drained != nil {
+		select {
+		case <-exited:
+			pending--
+		case <-drained:
+			drained = nil
+		case <-timer.C:
+			log.line("      等待退出超时，强制停止")
+			for _, c := range children {
+				_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+			}
+		}
 	}
-}
-
-func terminate(cmd *exec.Cmd) {
-	if cmd == nil || cmd.Process == nil {
-		return
+	stopped := "已停止 " + strings.Join(names, "、")
+	if cause != nil {
+		return "", fmt.Errorf("%w · %s", cause, stopped)
 	}
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-}
-
-func kill(cmd *exec.Cmd) {
-	if cmd == nil || cmd.Process == nil {
-		return
-	}
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	return reason + " · " + stopped, nil
 }
