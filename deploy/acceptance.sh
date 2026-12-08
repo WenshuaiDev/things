@@ -90,6 +90,19 @@ bash deploy/dev.sh build
 python3 deploy/interop.py --clients "$old" --expect-extra '{"acceptanceNote":"compatibility-probe"}'
 git restore -- "$proto" "$service" api/gen
 
+if [[ ${GOPROXY:-} == file:///inputs/go ]]; then
+    # Known published checksums distinguish an archive miss from an incomplete go.sum.
+    go mod edit -require=rsc.io/quote@v1.5.2
+    cat >> go.sum <<'SUMS'
+rsc.io/quote v1.5.2 h1:w5fcysjrx7yqtD/aO+QwRjYZOKnaM9Uh2b40tElTs3Y=
+rsc.io/quote v1.5.2/go.mod h1:LzX7hefJvL54yjefDEDHNONDjII0t9xZLPXsUe+TKr0=
+SUMS
+    printf 'package main\n\nimport _ "rsc.io/quote"\n' > cmd/platform/missing_input.go
+    expect_failure build 'rsc.io/quote@v1.5.2'
+    git restore -- go.mod go.sum
+    rm cmd/platform/missing_input.go
+fi
+
 unset THINGS_API_BASE_REF
 bash deploy/dev.sh verify
 printf 'Clean checkout and negative checks passed for %s.\n' "$revision"

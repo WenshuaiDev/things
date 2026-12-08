@@ -46,6 +46,48 @@ docker run --rm --user "$(id -u):$(id -g)" \
 | `./dev verify` | 检查、测试、构建，核验静态 ELF、命令行版本和两个客户端的实际响应 |
 | `./dev acceptance` | 在临时克隆中复验当前提交，注入生成物差异、不兼容字段、缺少操作类别、格式、分层及 cgo 反例，并用旧客户端读取扩展后的服务 |
 
+## 从归档断网构建
+
+在可联网的 Docker 主机上准备一份完整 Git 检出和目标架构的依赖归档。每个提交通过 [images.lock](deploy/offline/images.lock) 固定 Linux/amd64 和 Linux/arm64 各自的 OCI 清单及镜像配置摘要。默认选择 Docker 服务端的架构。为另一台机器备料时可指定 `THINGS_PLATFORM=linux/amd64` 或 `linux/arm64`。
+
+```sh
+./dev fetch-inputs /path/to/inputs.tar
+```
+
+将归档与干净的源码检出移到同架构的断网主机，在仓库根目录运行下面的命令。检出需要带待构建提交、接收分支的 Git 历史和 `origin/main` 引用。也可以用 `THINGS_API_BASE_REF` 明确指定含契约描述的已验收提交。
+
+```sh
+./dev offline /path/to/inputs.tar
+```
+
+同机复跑只需 `./dev offline`。容器固定使用本地镜像 ID，禁止拉取镜像，只有回环网络。源码以只读方式挂载，Go 模块、编译缓存、契约工具安装目录均从空目录开始。程序包写入 `.bin/dist/platform-<完整提交号>-linux-<架构>.tar.gz`。普通的 `./dev build` 也会在可执行文件旁生成 `.bin/sbom.cdx.json`。
+
+归档包含 Go 基础镜像、Node 与 Python 工具所需文件、Go 模块代理目录、pnpm 离线包库和校验过的 Python wheels。更新依赖时，修改 [工具锁定文件](deploy/contract-tools/) 或 `go.mod`、`go.sum`。仓库内的依赖更新推送触发 [输入归档工作流](.github/workflows/build-inputs.yml)。从两个成功任务的摘要取回各自的锁定行，核对后更新 `images.lock` 并复跑同一条断网构建。新归档按摘要保存，已有提交继续引用原归档。
+
+## 按提交号取回程序
+
+每次推送和 PR 更新都会运行 [平台 CI](.github/workflows/ci.yml)。先重新生成并比较接口产物，再检查、测试、运行三端联调，从全新的缓存重新编译，验证静态链接、分层和契约兼容性。两个目标架构通过后，独立执行机用只读权限下载产物并核验。每夜流水线还会运行已实现的反例和旧客户端联调。G12 的离线安装冒烟在 M1.8 接入，G13 的性能基线在 M2.6 接入。
+
+在装有 GitHub CLI 的 Linux 机器上，使用有仓库读取权限的账号登录，设置实际提交号和架构后执行下列命令。也可在仓库 Actions 页打开该提交的成功运行，下载同名制品并查看日志。
+
+```sh
+commit=<完整提交号>
+arch=amd64
+repo=WenshuaiDev/things
+run=$(gh api --method GET "repos/$repo/actions/runs" -f head_sha="$commit" -f status=success \
+    --jq '[.workflow_runs[] | select(.name == "Platform CI")][0].id // empty')
+test -n "$run"
+name="platform-$commit-linux-$arch"
+gh run download "$run" --repo "$repo" --name "$name" --dir "$name"
+cd "$name"
+tar xzf "$name.tar.gz"
+sha256sum -c SHA256SUMS
+./platform version
+gh run view "$run" --repo "$repo" --log
+```
+
+`build.txt` 记录提交、目标平台、输入镜像摘要、契约比较提交和运行日志地址。`sbom.cdx.json` 是 CycloneDX 1.6 物料清单，包含可执行文件摘要、实际链接的 Go 模块和参与离线构建的工具。
+
 ## 开发和联调接口
 
 接口按职责和主版本分包。首个服务定义在 [version.proto](api/proto/things/platform/v1/version.proto)，使用 `things.platform.v1.VersionService/GetVersion`。HTTP 映射为 `GET /api/ui/v1/platform/version`，响应中的 `version`、`commit` 分别来自同一二进制的构建版本和完整提交号。方法使用 [operation.proto](api/proto/things/contract/v1/operation.proto) 中的只读类别。新增 RPC 必须显式选用七种有效类别之一。
