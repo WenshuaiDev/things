@@ -8,11 +8,13 @@ if [[ -n $(git status --porcelain --untracked-files=normal) ]]; then
     exit 1
 fi
 
-interfaces=(/sys/class/net/*)
-if [[ ${#interfaces[@]} != 1 || ${interfaces[0]##*/} != lo ]]; then
-    echo "Offline build requires an isolated network with only loopback." >&2
-    exit 1
-fi
+# Some Docker kernels expose disabled tunnel devices even with --network none.
+for flags in /sys/class/net/*/flags; do
+    if [[ $flags != */lo/flags ]] && (( $(<"$flags") & 1 )); then
+        echo "Unexpected active interface in offline build: $flags" >&2
+        exit 1
+    fi
+done
 cmp deploy/go-image /inputs/go-image || { echo "Archived Go base differs from deploy/go-image" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
