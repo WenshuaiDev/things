@@ -7,12 +7,17 @@ revision=$(git rev-parse HEAD)
 root=$PWD
 one=
 two=
+active_project=
 at() ( cd "$scratch/$1" || exit 1; shift; ./dev "$@" )
 cleanup() {
     status=$?
     trap - EXIT INT TERM HUP
     if [ -n "$one" ]; then wait "$one" || status=1; fi
     if [ -n "$two" ]; then wait "$two" || status=1; fi
+    if [ -n "$active_project" ]; then
+        helpers=$(docker ps -aq --filter "label=io.things.tool-project=$active_project") || status=1
+        if [ -n "$helpers" ]; then docker rm -fv $helpers >/dev/null || status=1; fi
+    fi
     for name in a b; do
         if [ -f "$scratch/$name/.bin/dev-env/credentials" ]; then at "$name" env destroy || status=1; fi
     done
@@ -41,6 +46,24 @@ sql() {
         'PGPASSWORD="$THINGS_OWNER_PASSWORD" exec psql -XAtq -v ON_ERROR_STOP=1 -h 127.0.0.1 -U things_owner -d "$POSTGRES_DB" -c "$1"' sh "$2"
 }
 
+with_running_tool() {
+    active_project=$3
+    marker="$scratch/$1/.bin/dev-env/objects/running-tool"
+    at "$1" env run sh -ec 'touch "$THINGS_FILE_ROOT/running-tool"; exec sleep 300' > "$scratch/$1.tool" 2>&1 &
+    tool_pid=$!
+    for attempt in $(seq 1 120); do
+        [ ! -e "$marker" ] || break
+        kill -0 "$tool_pid" 2>/dev/null || { cat "$scratch/$1.tool" >&2; return 1; }
+        sleep 0.25
+    done
+    [ -e "$marker" ] || { echo "Developer tool did not start in $1" >&2; return 1; }
+    at "$1" env "$2"
+    helpers=$(docker ps -aq --filter "label=io.things.tool-project=$active_project")
+    [ -z "$helpers" ] || { echo "$2 left active developer tools: $helpers" >&2; return 1; }
+    if wait "$tool_pid"; then echo "$2 did not interrupt the developer tool" >&2; return 1; fi
+    active_project=
+}
+
 for name in a b; do
     git clone --quiet --no-local --no-checkout "$root" "$scratch/$name"
     git -C "$scratch/$name" checkout --quiet --detach "$revision"
@@ -66,7 +89,7 @@ grep -F 'Credentials missing for existing' "$scratch/missing.log"
 mv "$scratch/saved-rabbit.json" "$scratch/a/.bin/dev-env/rabbit.json"
 at a env up
 
-at b env reset
+with_running_tool b reset "$second"
 [ "$(sql b "SELECT to_regclass('public.marker') IS NULL")" = t ]
 at b env destroy
 assert_gone "$second"
@@ -103,6 +126,6 @@ assert_gone "$two_project"
 at a env exec rabbit rabbitmqctl -q list_vhosts name | grep -Fx acceptance-marker
 [ "$(at a env exec valkey valkey-cli GET acceptance-marker)" = retained ]
 [ "$(at a env run sh -ec 'cat "$THINGS_FILE_ROOT/marker"')" = retained ]
-at a env destroy
+with_running_tool a destroy "$first"
 assert_gone "$first"
-printf 'PASS %s: repeated up, reset, destroy, retained markers in five stores, two concurrent cache-loss suites (%s, %s), zero remaining owned resources.\n' "$revision" "$one_project" "$two_project"
+printf 'PASS %s: repeated up, reset and destroy with live tools, retained markers in five stores, two concurrent cache-loss suites (%s, %s), zero remaining owned resources.\n' "$revision" "$one_project" "$two_project"

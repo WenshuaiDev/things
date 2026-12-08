@@ -72,6 +72,24 @@ start_services() {
     done
 }
 
+destroy_stack() {
+    # A helper can exit and auto-remove itself between listing and removal.
+    helpers=$(docker ps -aq --filter "label=io.things.tool-project=$project") || return 1
+    if [ -n "$helpers" ]; then
+        removal=$(docker rm -fv $helpers 2>&1) || {
+            helpers=$(docker ps -aq --filter "label=io.things.tool-project=$project") || return 1
+            [ -z "$helpers" ] || { printf '%s\n' "$removal" >&2; return 1; }
+        }
+    fi
+    compose --profile '*' down --volumes || return 1
+    # Compose can report success while an in-use network or volume remains.
+    for kind in container network volume; do
+        if [ "$kind" = container ]; then set -- -aq; else set -- -q; fi
+        remaining=$(docker "$kind" ls "$@" --filter "label=com.docker.compose.project=$project") || return 1
+        [ -z "$remaining" ] || { echo "$project still owns $kind: $remaining" >&2; return 1; }
+    done
+}
+
 prepare_compiler() {
     select_inputs
     if ! docker image inspect "$local_tag" >/dev/null 2>&1; then fetch_inputs ""; fi
@@ -104,10 +122,12 @@ clickhouse_url() { printf 'clickhouse://things:%s@%s/%s' "$THINGS_CLICKHOUSE_PAS
 
 # All test tools and the developer's migration command use Compose DNS, without host ports.
 tool_container() {
-    docker run --pull never --network "${project}_default" --user "$(id -u):$(id -g)" \
+    tool_operation=$1
+    shift
+    docker "$tool_operation" --pull never --network "${project}_default" --user "$(id -u):$(id -g)" \
         --label "io.things.tool-project=$project" \
         -v "$work:/work" -w /work -e TZ=Asia/Shanghai -e THINGS_POSTGRES_DSN -e THINGS_CLICKHOUSE_DSN \
         -e THINGS_RABBITMQ_CONFIG_FILE -e THINGS_TEST_PLATFORM=/work/platform "$@"
 }
 
-run_tool() { tool_container --rm -i "$@"; }
+run_tool() { tool_container run --rm -i "$@"; }

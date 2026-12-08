@@ -33,10 +33,7 @@ cleanup() {
             if [ -n "$observer" ]; then docker logs --tail 45 "$observer" >&2 || :; fi
             compose --profile '*' logs --tail 25 >&2 || :
         fi
-        # Detached observers and any interrupted foreground tools are labelled by this exact run.
-        helpers=$(docker ps -aq --filter "label=io.things.tool-project=$project") || status=1
-        if [ -n "$helpers" ]; then docker rm -fv $helpers >/dev/null || status=1; fi
-        compose --profile '*' down --volumes || status=1
+        destroy_stack || status=1
     fi
     rm -rf -- "$work"
     exit "$status"

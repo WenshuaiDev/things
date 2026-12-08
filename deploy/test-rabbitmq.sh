@@ -13,7 +13,7 @@ test_rabbitmq() {
         fi
         if [ "$scenario" = NodeRecovery ]; then
             observer="$project-recovery"
-            tool_container -d --name "$observer" -e THINGS_RECOVERY_DIR=/work \
+            tool_container run -d --name "$observer" -e THINGS_RECOVERY_DIR=/work \
                 "$image" ./rabbitmq.test -test.v -test.timeout=3m -test.run='^TestRabbitNodeRecovery$' >/dev/null
             await_marker interrupt-ready
             compose kill -s SIGKILL rabbit

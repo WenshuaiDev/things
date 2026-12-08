@@ -30,7 +30,7 @@ if [ "$action" = reset ] || [ "$action" = destroy ]; then
     # Compose interpolates the model for down. It needs no live credentials to remove this project.
     export THINGS_DATABASE THINGS_POSTGRES_PASSWORD=unused THINGS_OWNER_PASSWORD=unused
     export THINGS_CLICKHOUSE_PASSWORD=unused THINGS_RABBITMQ_ADMIN_PASSWORD=unused THINGS_VALKEY_PASSWORD=unused
-    compose --profile '*' down --volumes
+    destroy_stack
     rm -rf -- "$work"
     if [ "$action" = destroy ]; then echo "Destroyed $project"; exit; fi
     action=up
@@ -73,13 +73,13 @@ case "$action" in
         ;;
     exec) compose exec -T "$@" ;;
     run)
-        prepare_compiler
+        prepare_compiler >&2
         THINGS_VALKEY_URL="valkey://:$THINGS_VALKEY_PASSWORD@valkey:6379"
         export THINGS_VALKEY_URL
-        run_tool -v "$PWD:/src:ro" -w /src -e THINGS_VALKEY_URL -e THINGS_FILE_ROOT=/work/objects "$image" "$@"
+        tool_container create --rm -i -v "$PWD:/src:ro" -w /src -e THINGS_VALKEY_URL -e THINGS_FILE_ROOT=/work/objects "$image" "$@"
         ;;
     migrate)
-        prepare_compiler
-        run_tool "$image" ./platform migrate "$@"
+        prepare_compiler >&2
+        tool_container create --rm -i "$image" ./platform migrate "$@"
         ;;
 esac

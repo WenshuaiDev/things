@@ -16,7 +16,7 @@ SQL
     mkdir "$work/objects"
     THINGS_POSTGRES_DSN="$(postgres_url "$THINGS_DATABASE")&search_path=recovery"
     observer="$project-cache-reader"
-    tool_container -d --name "$observer" -e THINGS_TEST_NAMESPACE -e THINGS_TEST_VALKEY_URL -e THINGS_TEST_CHECKPOINTS=/work \
+    tool_container run -d --name "$observer" -e THINGS_TEST_NAMESPACE -e THINGS_TEST_VALKEY_URL -e THINGS_TEST_CHECKPOINTS=/work \
         "$image" ./valkey.test -test.v -test.timeout=3m -test.run='^TestCacheLossDoesNotLoseFile$' >/dev/null
     await_marker prepared
     compose stop valkey

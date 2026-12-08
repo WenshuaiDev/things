@@ -83,6 +83,8 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 同一检出重复执行 `./dev env up` 会复用凭据和数据卷，并以当前源码复核迁移。PostgreSQL、ClickHouse 和 RabbitMQ 各有专属卷。Valkey 的内容随容器重建而清空。私有凭据、消息角色配置和本地文件保存在已被 Git 忽略的 `.bin/dev-env/`。清理前保留需要的数据。执行 `./dev env reset` 会清空该检出的卷和文件目录，再建好初始环境。执行 `./dev env destroy` 会删除该项目的容器、网络、卷及上述本地目录。
 
+`reset` 和 `destroy` 会终止这个检出通过 `env run` 或 `env migrate` 启动的程序。若仍有容器占用项目的网络或卷，命令会报出剩余资源，保留本地目录供处理。解除占用后可再次执行清理。
+
 已有数据卷时，如果 `up` 报告凭据缺失，要保留数据就从备份恢复该检出原有的 `.bin/dev-env/credentials` 和 `.bin/dev-env/rabbit.json`，再执行 `./dev env up`。可以丢弃这些开发数据时，执行 `./dev env reset` 即可重新开始。
 
 每次 `test-integration` 分配独立项目、库、消息虚拟主机、账号和文件目录。它在真实节点上执行空库迁移、消息节点中断、缓存替换，以及 ClickHouse 单节点和两副本三 Keeper 的验证。用例失败时命令保留首次诊断到标准错误，并清理本轮资源。并发执行两次可复验隔离。单项排查沿用上表四个 `test-*` 命令。CI 在两个原生架构上把本次发行程序包传给 `test-integration`，它在启动服务前核对包内 `middleware-images.lock`，在启动后核对实际运行镜像。该文件来自 `deploy/{postgres,clickhouse,rabbitmq,valkey}-image`，也是 T1.8.1 离线发行清单的中间件输入。[共用编排](deploy/compose.yml) · [生命周期与并发验收](deploy/test-dev-env.sh) · [T1.2.5 验收记录](docs/acceptance/2026-12-08-t1.2.5.md)
