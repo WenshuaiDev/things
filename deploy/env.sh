@@ -14,9 +14,15 @@ case "$action" in
     *) usage ;;
 esac
 # Derive ownership from the canonical checkout path, even if dev state was copied or lost.
-if command -v sha256sum >/dev/null 2>&1; then hash=sha256sum; else hash='shasum -a 256'; fi
-checkout=$(printf '%s' "$PWD" | $hash | cut -c1-24)
-project=things-dev-$checkout
+if command -v sha256sum >/dev/null 2>&1; then
+    sum=$(printf '%s' "$PWD" | sha256sum)
+else
+    sum=$(printf '%s' "$PWD" | shasum -a 256)
+fi
+digest=${sum%% *}
+case "$digest" in ''|*[!a-f0-9]*) echo 'Invalid checkout digest' >&2; exit 1 ;; esac
+[ "${#digest}" = 64 ] || { echo 'Incomplete checkout digest' >&2; exit 1; }
+project=$(printf 'things-dev-%.24s' "$digest")
 work="$PWD/.bin/dev-env"
 THINGS_DATABASE=things
 
@@ -33,13 +39,19 @@ fi
 if [ "$action" = up ]; then
     prepare_compiler
     mkdir -p "$work/objects"
-    if [ ! -f "$work/credentials" ]; then
-        if [ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=$project")" ]; then
+    if [ ! -s "$work/credentials" ] || [ ! -s "$work/rabbit.json" ]; then
+        volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
+        if [ -n "$volumes" ]; then
             echo "Credentials missing for existing $project data. Restore .bin/dev-env or use ./dev env reset." >&2
             exit 1
         fi
         write_credentials "$work/credentials.new"
+        load_credentials "$work/credentials.new"
+        write_rabbit_config "$work/rabbit.json.new" things
+        # Until both files are ready, a later up must recognize the incomplete pair.
+        rm -f "$work/rabbit.json"
         mv "$work/credentials.new" "$work/credentials"
+        mv "$work/rabbit.json.new" "$work/rabbit.json"
     fi
 fi
 [ -f "$work/credentials" ] || { echo 'Start this checkout with ./dev env up first.' >&2; exit 1; }
@@ -51,10 +63,6 @@ export THINGS_POSTGRES_DSN THINGS_CLICKHOUSE_DSN THINGS_RABBITMQ_CONFIG_FILE
 
 case "$action" in
     up)
-        if [ ! -f "$work/rabbit.json" ]; then
-            write_rabbit_config "$work/rabbit.json.new" things
-            mv "$work/rabbit.json.new" "$work/rabbit.json"
-        fi
         compile_tools platform
         start_services postgres clickhouse rabbit valkey
         for store in postgres clickhouse rabbitmq; do

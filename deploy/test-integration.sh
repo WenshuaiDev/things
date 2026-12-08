@@ -20,9 +20,9 @@ esac
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/things-it.XXXXXXXX")
 work=$(cd "$work" && pwd -P)
-run_id=$(random_token | cut -c1-20)
-project=things-it-$run_id
-THINGS_DATABASE=it_$run_id
+token=$(random_token)
+project=$(printf 'things-it-%.20s' "$token")
+THINGS_DATABASE=$(printf 'it_%.20s' "$token")
 observer=
 started=false
 cleanup() {

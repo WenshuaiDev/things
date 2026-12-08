@@ -8,7 +8,12 @@ compose() {
     docker compose --env-file /dev/null -p "$project" -f deploy/compose.yml "$@"
 }
 
-random_token() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
+random_token() {
+    bytes=$(od -An -N24 -tx1 /dev/urandom) || return 1
+    hex=$(printf '%s' "$bytes" | tr -d '[:space:]') || return 1
+    [ "${#hex}" = 48 ] || { echo 'Incomplete random token' >&2; return 1; }
+    printf '%s' "$hex"
+}
 
 write_credentials() {
     # Keep the four service credentials and the database owner's in one atomic file.
@@ -30,12 +35,15 @@ load_credentials() {
 
 write_rabbit_config() {
     # Each test vhost also owns distinct cluster-wide users.
+    gateway_pass=$(random_token)
+    core_pass=$(random_token)
+    runner_pass=$(random_token)
     cat > "$1" <<EOF
 {"management_url":"http://rabbit:15672","vhost":"$2","partitions":2,"retention_days":3,
  "installer":{"user":"installer","password":"$THINGS_RABBITMQ_ADMIN_PASSWORD"},
- "gateway":{"user":"$2-gateway","password":"$(random_token)"},
- "core":{"user":"$2-core","password":"$(random_token)"},
- "runners":[{"user":"$2-runner","password":"$(random_token)","kind":"$2-calc"}]}
+ "gateway":{"user":"$2-gateway","password":"$gateway_pass"},
+ "core":{"user":"$2-core","password":"$core_pass"},
+ "runners":[{"user":"$2-runner","password":"$runner_pass","kind":"$2-calc"}]}
 EOF
 }
 

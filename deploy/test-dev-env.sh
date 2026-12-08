@@ -57,6 +57,13 @@ at a env exec clickhouse sh -ec 'clickhouse-client --user "$CLICKHOUSE_USER" --p
 at a env exec rabbit rabbitmqctl -q add_vhost acceptance-marker
 [ "$(at a env exec valkey valkey-cli SET acceptance-marker retained)" = OK ]
 at a env run sh -ec 'printf retained > "$THINGS_FILE_ROOT/marker"'
+mv "$scratch/a/.bin/dev-env/rabbit.json" "$scratch/saved-rabbit.json"
+if at a env up > "$scratch/missing.log" 2>&1; then
+    echo 'Up accepted missing runtime credentials for an existing node' >&2
+    exit 1
+fi
+grep -F 'Credentials missing for existing' "$scratch/missing.log"
+mv "$scratch/saved-rabbit.json" "$scratch/a/.bin/dev-env/rabbit.json"
 at a env up
 at a env migrate --store rabbitmq --check
 
