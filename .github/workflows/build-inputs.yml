@@ -2,7 +2,14 @@ name: Publish offline build inputs
 on:
   workflow_dispatch:
   push:
+    branches: ['**']
     tags: ['build-inputs-*']
+    paths:
+      - '.github/workflows/build-inputs.yml'
+      - 'deploy/contract-tools/**'
+      - 'deploy/go-image'
+      - 'go.mod'
+      - 'go.sum'
 
 permissions:
   contents: read
@@ -36,6 +43,6 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$tag"
           ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
-          config=$(docker image inspect --format '{{.Id}}' "$tag")
+          config=$(docker buildx imagetools inspect --raw "$ref" | jq -er '.config.digest')
           echo "LOCK linux/$ARCH $ref $config"
           echo "linux/$ARCH $ref $config" >> "$GITHUB_STEP_SUMMARY"
