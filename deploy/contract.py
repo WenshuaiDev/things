@@ -133,20 +133,15 @@ def sync_products(out, check):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("generate", "check", "products", "compatibility"))
-    command = parser.parse_args().command
+    parser.add_argument("command", choices=("generate", "check"))
+    check = parser.parse_args().command == "check"
     with tempfile.TemporaryDirectory(prefix="things-contract-") as scratch:
         tmp = Path(scratch)
-        if command == "compatibility":
-            # The CI consistency stage already regenerated and compared all these files.
-            sources = sorted(p.relative_to(PROTO).as_posix() for p in PROTO.rglob("*.proto"))
-            check_contract(sources, GENERATED.resolve(), tmp)
-            return
         out = tmp / "gen"
         sources = generate(out)
-        if command == "check":
+        if check:
             check_contract(sources, out, tmp)
-        sync_products(out, command != "generate")
+        sync_products(out, check)
 
 
 if __name__ == "__main__":

@@ -74,8 +74,9 @@ verify_binary() {
 if [[ $# -eq 1 ]]; then
     case "$1" in
         ci)
-            echo '[1/7] Regenerate and compare committed API products'
-            python3 deploy/contract.py products
+            : "${THINGS_INPUT_REF:?Run ./dev offline with the pinned input image}"
+            echo '[1/7] Regenerate API products and check them against the receiving contract'
+            python3 deploy/contract.py check
             echo '[2/7] Check Go formatting and vet'
             check_code
             echo '[3/7] Run unit tests'
@@ -87,11 +88,10 @@ if [[ $# -eq 1 ]]; then
             echo '[5/7] Rebuild offline from empty Go module and compiler caches'
             export GOCACHE="$(mktemp -d)" GOMODCACHE="$(mktemp -d)"
             build
-            verify_binary
             printf '%s\n' "$previous" | sha256sum -c -
-            echo '[6/7] Check module boundaries and proto compatibility'
+            echo '[6/7] Check module boundaries, static ELF and commit identity'
             check_layers
-            python3 deploy/contract.py compatibility
+            verify_binary
             exit ;;
         build)   build; exit ;;
         version) cd /; exec "$binary" version ;;
