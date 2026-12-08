@@ -75,6 +75,28 @@ func keys(t *testing.T, s filestore.Store, prefix string) []string {
 // Reuse this suite with independent handles to each G9 backend.
 func checkObjects(t *testing.T, writer, reader filestore.Store) {
 	ctx := t.Context()
+	t.Run("case-sensitive-keys", func(t *testing.T) {
+		put(t, writer, "samples/A", "upper")
+		put(t, writer, "samples/a", "lower")
+		if got := keys(t, reader, "samples/"); !slices.Equal(got, []string{"samples/A", "samples/a"}) {
+			t.Fatal(got)
+		}
+		if read(t, reader, "samples/A", 0, 5) != "upper" || read(t, reader, "samples/a", 0, 5) != "lower" {
+			t.Fatal("case-distinct keys returned the wrong contents")
+		}
+		if err := writer.Delete(ctx, "samples/a"); err != nil {
+			t.Fatal(err)
+		}
+		if got := keys(t, reader, "samples/"); !slices.Equal(got, []string{"samples/A"}) {
+			t.Fatal(got)
+		}
+		if got := read(t, reader, "samples/A", 0, 5); got != "upper" {
+			t.Fatal(got)
+		}
+		if _, err := reader.ReadRange(ctx, "samples/a", 0, 0); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("deleted lowercase key: %v", err)
+		}
+	})
 	const data = "0123456789"
 	key := "archive/segment"
 	put(t, writer, key, data)
