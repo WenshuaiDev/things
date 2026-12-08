@@ -4,17 +4,22 @@
 
 ## 从干净检出构建
 
-从交付方取得 Git 仓库地址或源仓库的本地路径，以及要核对的提交号。下面的 `THINGS_REPOSITORY` 和 `THINGS_COMMIT` 分别代表这两个值。也可以在已经检出的源码根目录直接执行最后两条命令。
+本次检出源是本机仓库 `/Users/hijacker/Work/Develop/lab/things`，交付分支为 `main`。在用于存放副本的空目录运行下列命令。核对特定制品时，把 `ref` 设为交付的完整提交号。已有检出的开发者可以直接在仓库根目录执行最后两条命令。
 
 ```sh
-git clone "$THINGS_REPOSITORY" things
+source_repo=/Users/hijacker/Work/Develop/lab/things
+ref=main
+IFS= read -r image < "$source_repo/deploy/go-image"
+docker run --rm --user "$(id -u):$(id -g)" \
+    -v "$source_repo:$source_repo:ro" -v "$PWD:/out" -w /out "$image" \
+    sh -ec 'git clone --no-local "$1" things && git -C things switch --detach "$2"' \
+    sh "$source_repo" "$ref"
 cd things
-git switch --detach "$THINGS_COMMIT"
 ./dev build
 ./dev version
 ```
 
-构建机需要正在运行的 Docker 和系统自带的 POSIX shell 工具。编译、读取 Git 元数据、测试和检查都在官方 Go 1.27.4 镜像中执行。镜像摘要固定在 `dev` 中，首次运行由 Docker 取得镜像，也可预先载入。Go 模块路径为 `things`。首次加入服务接口时沿用架构确定的 Kratos 3。
+构建机需要正在运行的 Docker 和系统自带的 POSIX shell 工具。编译、读取 Git 元数据、测试和检查都在官方 Go 1.27.4 镜像中执行。镜像摘要固定在 `deploy/go-image` 中，首次运行由 Docker 取得镜像，也可预先载入。已有 Git 的开发者也可以直接用 `git clone` 和 `git switch --detach` 检出。Go 模块路径为 `things`。首次加入服务接口时沿用架构确定的 Kratos 3。
 
 构建产物在 `.bin/platform`，目标是构建容器的 Linux 架构。Linux 同架构机器可以直接运行它。macOS 上的 `./dev version` 在容器中运行已构建的文件。输出第一行是 `platform <版本>`，第二行是 `commit <完整 Git 提交号>`。干净检出的提交号应与 `git rev-parse HEAD` 一致。已暂存、未暂存或未跟踪的源码改动会让提交号带上 `-dirty`。
 
@@ -64,4 +69,4 @@ git switch --detach "$THINGS_COMMIT"
 | 插件契约版本 | 表示内核与插件接口的兼容性，供清单的 `kernel_api` 声明范围。首份契约发布时单独定版 |
 | 数据库结构版本 | 表示迁移脚本对应的结构状态，由后续迁移清单维护。首个迁移交付时建立基线 |
 
-业务范围见[系统设计方案](docs/design/00-system-solution.md)，技术决定见[系统架构](docs/design/01-system-architecture.md)，任务验收见[工程底座计划](docs/plan/p1-foundation.md)。
+项目的业务设计、技术决策和任务验收依据分别见[系统设计方案](docs/design/00-system-solution.md)、[技术栈与系统架构](docs/design/01-system-architecture.md)、[工程底座计划](docs/plan/p1-foundation.md)。

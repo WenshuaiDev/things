@@ -3,7 +3,7 @@ set -eu
 
 root=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 cd "$root"
-image=golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+IFS= read -r image < deploy/go-image
 set -- "$image" bash deploy/dev.sh "$@"
 
 # Linked worktrees keep their Git metadata outside the source directory.
