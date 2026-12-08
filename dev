@@ -6,21 +6,29 @@ cd "$root"
 IFS= read -r image < deploy/go-image
 action=${1-}
 case "$action" in
-    test-valkey)
+    env)
         shift
-        exec sh deploy/test-valkey.sh "$@"
+        env_action=${1-}
+        case "$env_action" in
+            up|reset|destroy|run|migrate) ;;
+            *) exec sh deploy/env.sh "$@" ;;
+        esac
+        mkdir -p .bin
+        if command -v flock >/dev/null 2>&1; then
+            set -- flock .bin/dev-env.lock sh deploy/env.sh "$@"
+        else
+            set -- lockf -k .bin/dev-env.lock sh deploy/env.sh "$@"
+        fi
+        # Register the container under the lifecycle lock. A reset may then stop
+        # even a long-running command without waiting for its attached client.
+        case "$env_action" in
+            run|migrate) cid=$("$@"); exec docker start -ai "$cid" ;;
+        esac
+        exec "$@"
         ;;
-    test-postgres)
+    test-integration|test-postgres|test-clickhouse|test-rabbitmq|test-valkey)
         shift
-        exec sh deploy/test-postgres.sh "$@"
-        ;;
-    test-rabbitmq)
-        shift
-        exec sh deploy/test-rabbitmq.sh "$@"
-        ;;
-    test-clickhouse)
-        shift
-        exec sh deploy/test-clickhouse.sh "$@"
+        exec sh deploy/test-integration.sh "${action#test-}" "$@"
         ;;
     fetch-inputs|offline|nightly)
         . ./deploy/offline/image.sh

@@ -18,11 +18,16 @@ cd things
 
 检出时需要能访问 GitHub。Docker Desktop 如果需要借用本机的 HTTPS 代理，请在上面命令的 `"$image"` 前加入 `-e https_proxy=http://host.docker.internal:端口`，端口使用本机代理的监听端口。已有 Git 的开发者也可以直接运行 `git clone https://github.com/WenshuaiDev/things.git`。
 
-核验本机尚未发布的提交时，在源仓库根目录执行 `source_repo=$PWD`，再进入用于存放副本的空目录运行下列命令。将 `ref` 设为待验提交的完整提交号，随后进入 `things` 执行相同的构建与版本命令。
+核验本机提交时，在源仓库根目录设置 `source_repo=$PWD` 和 `ref=HEAD`，也可将 `ref` 设为待验提交的完整提交号。如果当前检出由 `git worktree add` 创建，在该检出执行下面两行，取得容器要挂载的共享 Git 目录和当前提交。
 
 ```sh
-ref=HEAD
-IFS= read -r image < "$source_repo/deploy/go-image"
+source_repo=$(git rev-parse --path-format=absolute --git-common-dir)
+ref=$(git rev-parse HEAD)
+```
+
+在待验检出执行 `IFS= read -r image < deploy/go-image` 读取项目的镜像锁，然后进入用于存放副本的空目录运行以下克隆命令。进入 `things` 即可执行构建或开发环境命令。
+
+```sh
 docker run --rm --user "$(id -u):$(id -g)" \
     -v "${source_repo}:${source_repo}:ro" -v "$PWD:/out" -w /out "$image" \
     sh -ec 'git clone --no-local "$1" things && git -C things switch --detach "$2"' \
@@ -41,6 +46,9 @@ docker run --rm --user "$(id -u):$(id -g)" \
 | `./dev check-api` | 在临时目录重新生成，核对入库产物、方法操作类别、上一版契约和 HTTP 绑定 |
 | `./dev interop` | 构建并启动实际服务，核对 CLI、TypeScript HTTP 客户端、Python gRPC 客户端和 OpenAPI 响应 |
 | `./dev test` | 运行所有 Go 包的测试，包括测试模块 |
+| `./dev env up` | 启动当前检出的四个中间件，初始化并核验迁移，重复运行保留开发数据 |
+| `./dev env reset` / `./dev env destroy` | 清空当前检出的开发数据并重新初始化，或销毁该环境 |
+| `./dev test-integration [程序包]` | 在一次性项目中运行全套真实中间件和本地文件测试 |
 | `./dev test-postgres` | 在隔离的 PostgreSQL 18 上实测迁移、并发、事务和时间区间，结束时清理测试环境 |
 | `./dev test-clickhouse` | 在 ClickHouse 26.8 单节点和两副本三 Keeper 上复验发行迁移、每档十万条标量测值的批写、查询、聚合和重试 |
 | `./dev test-rabbitmq` | 在隔离的 RabbitMQ 4.4 单节点复验流重发和进程接管、仲裁队列延时与死信、事件隔离和节点恢复 |
@@ -49,6 +57,37 @@ docker run --rm --user "$(id -u):$(id -g)" \
 | `./dev check` | 检查接口契约、Go 格式、`go vet`、模块分层与公开包引用 |
 | `./dev verify` | 检查、测试、构建，核验静态 ELF、命令行版本和两个客户端的实际响应 |
 | `./dev acceptance` | 在临时克隆中复验当前提交，注入生成物差异、不兼容字段、缺少操作类别、格式、分层及 cgo 反例，并用旧客户端读取扩展后的服务 |
+
+## 从干净检出启动开发环境
+
+在仓库根目录执行下列命令。宿主需要可运行 Linux 容器的 Docker、带 `--wait` 的 Compose 以及系统命令。Linux 使用 `flock`，macOS 使用 `lockf`。首次启动会按本机架构准备构建输入、拉取四个摘要锁定的镜像。预先载入这些镜像和构建输入后可以断网复跑。Go 编译在无网络的容器中执行。
+
+```sh
+./dev env up
+./dev env migrate --store postgres --check
+./dev env migrate --store clickhouse --check
+./dev env migrate --store rabbitmq --check
+./dev env exec valkey valkey-cli ping
+./dev test-integration
+```
+
+`up` 等待 PostgreSQL、ClickHouse、RabbitMQ、Valkey 就绪，使用实际平台程序初始化业务库、标量时序表和消息拓扑。看到三个 `matches` 核验结果及 `Ready` 行即可开始开发。Valkey 应返回 `PONG`。全套集成测试输出各组件的镜像、用例及结果，退出码为零表示全部通过。集成测试也可以从干净检出直接运行。
+
+服务只在该检出的 Docker 内网上监听。用下列命令通过真实账号查询两个数据库，或在同网的容器中运行自己的 Linux 程序。容器中的 `/src` 是只读源码，`/work/objects` 是可写的本地文件目录。`env run` 提供 `THINGS_POSTGRES_DSN`、`THINGS_CLICKHOUSE_DSN`、`THINGS_RABBITMQ_CONFIG_FILE`、`THINGS_VALKEY_URL` 和 `THINGS_FILE_ROOT`，应用可以从中读取连接配置。
+
+```sh
+./dev env exec postgres sh -ec 'PGPASSWORD="$THINGS_OWNER_PASSWORD" psql -X -h 127.0.0.1 -U things_owner -d "$POSTGRES_DB" -c "SELECT current_user"'
+./dev env exec clickhouse sh -ec 'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --database "$CLICKHOUSE_DB" --query "SELECT currentDatabase()"'
+./dev env run /work/platform migrate --store postgres --check
+```
+
+同一检出重复执行 `./dev env up` 会复用凭据和数据卷，并以当前源码复核迁移。PostgreSQL、ClickHouse 和 RabbitMQ 各有专属卷。Valkey 的内容随容器重建而清空。私有凭据、消息角色配置和本地文件保存在已被 Git 忽略的 `.bin/dev-env/`。清理前保留需要的数据。执行 `./dev env reset` 会清空该检出的卷和文件目录，再建好初始环境。执行 `./dev env destroy` 会删除该项目的容器、网络、卷及上述本地目录。
+
+`reset` 和 `destroy` 会终止这个检出通过 `env run` 或 `env migrate` 启动的程序。若仍有容器占用项目的网络或卷，命令会报出剩余资源，保留本地目录供处理。解除占用后可再次执行清理。
+
+已有数据卷时，如果 `up` 报告凭据缺失，要保留数据就从备份恢复该检出原有的 `.bin/dev-env/credentials` 和 `.bin/dev-env/rabbit.json`，再执行 `./dev env up`。可以丢弃这些开发数据时，执行 `./dev env reset` 即可重新开始。
+
+每次 `test-integration` 分配独立项目、库、消息虚拟主机、账号和文件目录。它在真实节点上执行空库迁移、消息节点中断、缓存替换，以及 ClickHouse 单节点和两副本三 Keeper 的验证。用例失败时命令保留首次诊断到标准错误，并清理本轮资源。并发执行两次可复验隔离。单项排查沿用上表四个 `test-*` 命令。CI 在两个原生架构上把本次发行程序包传给 `test-integration`，它在启动服务前核对包内 `middleware-images.lock`，在启动后核对实际运行镜像。该文件来自 `deploy/{postgres,clickhouse,rabbitmq,valkey}-image`，也是 T1.8.1 离线发行清单的中间件输入。[共用编排](deploy/compose.yml) · [生命周期与并发验收](deploy/test-dev-env.sh) · [T1.2.5 验收记录](docs/acceptance/2026-12-08-t1.2.5.md)
 
 ## 初始化与核验业务库
 
@@ -95,7 +134,7 @@ export THINGS_CLICKHOUSE_DSN_FILE=/run/secrets/things-clickhouse-dsn
 
 `ReadPoint` 返回单个测点的观测时间升序明细，时间范围左闭右开。`Aggregate` 对指定测点集合在该窗口内的所有当前值返回计数、最小值、最大值、和及平均值，重复的测点 ID 只计一次。空集合参数被拒绝，有效查询零命中时计数和统计字段均为零。阶段 2 的统一数据服务在这层之上实施身份、范围及披露规则。[共用读写用例](internal/infra/timeseries/store_test.go)
 
-**实测入口。** 运行 `./dev test-clickhouse`。也可传入本机架构的发行包路径，以包内程序执行迁移。本地和 CI 使用同一 Compose 编排，依次建立单节点、两副本三 Keeper 的独立内网环境，完成后清理。合并前后的查询结果、两副本写入确认边界和资源数据见 [T1.2.2 验收记录](docs/acceptance/2026-12-08-t1.2.2.md)。[锁定镜像](deploy/clickhouse-image) · [开发与测试编排](deploy/clickhouse/compose.yml)
+**实测入口。** 运行 `./dev test-clickhouse`。也可传入本机架构的发行包路径，以包内程序执行迁移。本地和 CI 使用同一 Compose 编排，在独立内网中依次测试单节点和两副本三 Keeper，完成后清理。合并前后的查询结果、两副本写入确认边界和资源数据见 [T1.2.2 验收记录](docs/acceptance/2026-12-08-t1.2.2.md)。[锁定镜像](deploy/clickhouse-image) · [开发与测试编排](deploy/compose.yml)
 
 ## 初始化与核验消息系统
 

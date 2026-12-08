@@ -49,7 +49,7 @@ func checkExpiredBatch(t *testing.T, nodes []node) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	if len(nodes) == 2 {
-		execute(t, nodes[1].conn, "SYSTEM SYNC REPLICA scalar_samples LIGHTWEIGHT")
+		waitForReplicaRows(t, nodes[1].conn, query, 3)
 	}
 	window := ts.Window{Start: at, End: at.Add(time.Second)}
 	for _, n := range nodes {

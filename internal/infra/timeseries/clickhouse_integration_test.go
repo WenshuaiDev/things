@@ -47,6 +47,28 @@ func execute(t *testing.T, db driver.Conn, query string) {
 	}
 }
 
+// Merges are paused at these checkpoints. Only new replicated rows can change
+// the count, and the subsequent assertions still check their contents.
+func waitForReplicaRows(t *testing.T, db driver.Conn, query string, want uint64) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	var rows uint64
+	for ctx.Err() == nil {
+		if err := db.QueryRow(ctx, query).Scan(&rows); err != nil {
+			t.Fatalf("replica query %q (last count %d, want %d): %v", query, rows, want, err)
+		}
+		if rows == want {
+			return
+		}
+		if rows > want {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("replica query %q returned %d physical rows, want %d", query, rows, want)
+}
+
 func cli(t *testing.T, ok bool, want string, flags ...string) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), os.Getenv("THINGS_TEST_PLATFORM"), append([]string{"migrate", "--store", "clickhouse"}, flags...)...)
@@ -99,7 +121,7 @@ func TestClickHouseAcceptance(t *testing.T) {
 		if err := n.conn.Exec(t.Context(), "CREATE USER migration_probe IDENTIFIED WITH sha256_password BY ?", password); err != nil {
 			t.Fatal(err)
 		}
-		execute(t, n.conn, "GRANT SELECT, CREATE TABLE ON things.* TO migration_probe")
+		execute(t, n.conn, "GRANT SELECT, CREATE TABLE ON * TO migration_probe")
 		execute(t, n.conn, "GRANT SELECT ON system.* TO migration_probe")
 	}
 	t.Run("missing-receipt-permission", func(t *testing.T) {
@@ -245,7 +267,7 @@ func checkReplicaVisibility(t *testing.T, nodes []node) {
 	assertStats(t, nodes[0].store, []uuid.UUID{sample.PointID}, w, want)
 	assertStats(t, nodes[1].store, []uuid.UUID{sample.PointID}, w, ts.Stats{})
 	execute(t, nodes[1].conn, "SYSTEM START REPLICATION QUEUES scalar_samples")
-	execute(t, nodes[1].conn, "SYSTEM SYNC REPLICA scalar_samples LIGHTWEIGHT")
+	waitForReplicaRows(t, nodes[1].conn, "SELECT count() FROM scalar_samples WHERE toYYYYMM(observed_at)=202505", 1)
 	assertStats(t, nodes[1].store, []uuid.UUID{sample.PointID}, w, want)
 	t.Logf("Replica A acknowledged after %v while B was paused; B visible after resumption at %v", ack, time.Since(began))
 }
@@ -323,7 +345,7 @@ func checkLoad(t *testing.T, nodes []node) {
 	}
 	writeBatch(t, writer, "standard/late", old)
 	if len(nodes) == 2 {
-		execute(t, nodes[1].conn, "SYSTEM SYNC REPLICA scalar_samples LIGHTWEIGHT")
+		waitForReplicaRows(t, nodes[1].conn, raw, 100002)
 	}
 	for i, n := range nodes {
 		if got := inspect[uint64](t, n.conn, raw); got != 100002 {

@@ -80,7 +80,7 @@ func sub(t *testing.T, b m.Streams, s m.Shard, group string, start int64) m.Curs
 	return r
 }
 
-func checkContract(t *testing.T, b contracts) {
+func checkContract(t *testing.T, b contracts, prefix string) {
 	t.Helper()
 	ctx := t.Context()
 	t.Run("unconfigured-routing", func(t *testing.T) {
@@ -152,18 +152,19 @@ func checkContract(t *testing.T, b contracts) {
 		}
 	})
 	t.Run("tasks", func(t *testing.T) {
+		kind := prefix + "-calc"
 		policy := m.RetryPolicy{Retries: 2, MinDelay: 150 * time.Millisecond, MaxDelay: 300 * time.Millisecond}
-		must(t, b.DeclareTask(ctx, "calc", policy))
-		must(t, b.DeclareTask(ctx, "calc", policy))
-		r, err := b.Tasks(ctx, "calc")
+		must(t, b.DeclareTask(ctx, kind, policy))
+		must(t, b.DeclareTask(ctx, kind, policy))
+		r, err := b.Tasks(ctx, kind)
 		must(t, err)
 		defer r.Close()
-		dead, err := b.DeadLetters(ctx, "calc")
+		dead, err := b.DeadLetters(ctx, kind)
 		must(t, err)
 		defer dead.Close()
 		msg := m.Message{ID: "fail", Body: []byte("fail")}
 		due := time.Now().Add(250 * time.Millisecond)
-		must(t, b.Enqueue(ctx, "calc", msg, due))
+		must(t, b.Enqueue(ctx, kind, msg, due))
 		quiet(t, r, 40*time.Millisecond)
 		for attempt := int64(1); attempt <= 3; attempt++ {
 			v := nextDelivery(t, r, "fail")
@@ -181,10 +182,10 @@ func checkContract(t *testing.T, b contracts) {
 		}
 		must(t, letter.Ack())
 		quiet(t, r, 80*time.Millisecond)
-		must(t, b.Enqueue(ctx, "calc", m.Message{ID: "recover", Body: []byte("recover")}, time.Time{}))
+		must(t, b.Enqueue(ctx, kind, m.Message{ID: "recover", Body: []byte("recover")}, time.Time{}))
 		nextDelivery(t, r, "recover")
 		must(t, r.Close())
-		takeover, err := b.Tasks(ctx, "calc")
+		takeover, err := b.Tasks(ctx, kind)
 		must(t, err)
 		defer takeover.Close()
 		v := nextDelivery(t, takeover, "recover")
@@ -195,15 +196,16 @@ func checkContract(t *testing.T, b contracts) {
 		}
 	})
 	t.Run("no-task-retries", func(t *testing.T) {
+		kind := prefix + "-once"
 		policy := m.RetryPolicy{MinDelay: time.Millisecond, MaxDelay: time.Millisecond}
-		must(t, b.DeclareTask(ctx, "once", policy))
-		r, err := b.Tasks(ctx, "once")
+		must(t, b.DeclareTask(ctx, kind, policy))
+		r, err := b.Tasks(ctx, kind)
 		must(t, err)
 		defer r.Close()
-		dead, err := b.DeadLetters(ctx, "once")
+		dead, err := b.DeadLetters(ctx, kind)
 		must(t, err)
 		defer dead.Close()
-		must(t, b.Enqueue(ctx, "once", m.Message{ID: "bad", Body: []byte("bad")}, time.Time{}))
+		must(t, b.Enqueue(ctx, kind, m.Message{ID: "bad", Body: []byte("bad")}, time.Time{}))
 		v := nextDelivery(t, r, "bad")
 		must(t, v.Retry())
 		if err := v.Ack(); !errors.Is(err, m.ErrStale) {
@@ -212,18 +214,18 @@ func checkContract(t *testing.T, b contracts) {
 		d := nextDelivery(t, dead, "bad")
 		must(t, d.Ack())
 		quiet(t, r, 50*time.Millisecond)
-		if err := b.Enqueue(ctx, "once", m.Message{ID: strings.Repeat("x", 256)}, time.Time{}); err == nil {
+		if err := b.Enqueue(ctx, kind, m.Message{ID: strings.Repeat("x", 256)}, time.Time{}); err == nil {
 			t.Fatal("oversize message ID accepted")
 		}
 	})
 	t.Run("events", func(t *testing.T) {
-		for _, s := range []string{"slow", "fast"} {
+		for _, s := range []string{prefix + "-slow", prefix + "-fast"} {
 			must(t, b.Bind(ctx, s, "alarm"))
 		}
-		slow, err := b.Events(ctx, "slow")
+		slow, err := b.Events(ctx, prefix+"-slow")
 		must(t, err)
 		defer slow.Close()
-		fast, err := b.Events(ctx, "fast")
+		fast, err := b.Events(ctx, prefix+"-fast")
 		must(t, err)
 		defer fast.Close()
 		for _, id := range []string{"event-1", "event-2"} {
@@ -246,4 +248,8 @@ func checkContract(t *testing.T, b contracts) {
 	})
 }
 
-func TestMemoryContract(t *testing.T) { b, err := memory.New(2); must(t, err); checkContract(t, b) }
+func TestMemoryContract(t *testing.T) {
+	b, err := memory.New(2)
+	must(t, err)
+	checkContract(t, b, "memory")
+}
