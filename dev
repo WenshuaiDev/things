@@ -7,7 +7,7 @@ IFS= read -r image < deploy/go-image
 action=${1-}
 case "$action" in
     generate|check-api|interop|check|verify|acceptance)
-        image=$(docker build -q --build-arg "GO_IMAGE=$image" deploy/contract-tools)
+        image=$(docker build -q --build-arg "GO_IMAGE=$image" --target tools -f deploy/contract-tools/Dockerfile .)
         ;;
 esac
 set -- "$image" bash deploy/dev.sh "$@"

@@ -70,7 +70,8 @@ def run(clients, extra):
     ts_client = clients / "web/examples/version.mts"
     subprocess.run(["tsc", "--noEmit", "--strict", "--skipLibCheck", "--target", "es2022",
                     "--module", "nodenext", "--allowImportingTsExtensions",
-                    "--typeRoots", "/opt/js-tools/node_modules/@types", str(ts_client)], check=True)
+                    "--typeRoots", str(Path(os.environ["THINGS_JS_TOOLS"]) / "node_modules/@types"),
+                    str(ts_client)], check=True)
     expected = cli_version()
     print(f"CLI -> {json.dumps(expected)}", flush=True)
     server = subprocess.Popen([BINARY, "server", "--http-addr", HTTP, "--grpc-addr", GRPC])
