@@ -44,6 +44,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 | `./dev test-postgres` | 在隔离的 PostgreSQL 18 上实测迁移、并发、事务和时间区间，结束时清理测试环境 |
 | `./dev test-clickhouse` | 在 ClickHouse 26.8 单节点和两副本三 Keeper 上复验发行迁移、每档十万条标量测值的批写、查询、聚合和重试 |
 | `./dev test-rabbitmq` | 在隔离的 RabbitMQ 4.4 单节点复验流重发和进程接管、仲裁队列延时与死信、事件隔离和节点恢复 |
+| `./dev test-valkey` | 在独立的 Valkey 9 与 PostgreSQL 上复验缓存、锁、订阅、文件登记、无主候选及清空缓存后的恢复 |
 | `./dev fmt` | 格式化 Go 源码 |
 | `./dev check` | 检查接口契约、Go 格式、`go vet`、模块分层与公开包引用 |
 | `./dev verify` | 检查、测试、构建，核验静态 ELF、命令行版本和两个客户端的实际响应 |
@@ -137,6 +138,28 @@ export THINGS_RABBITMQ_CONFIG_FILE=/run/secrets/things-rabbitmq-install.json
 - **事件。** 核心先通过 `Bind` 按确切事件键绑定订阅者。每个逻辑订阅者有自己的持久仲裁队列，可独立积压和追平。`Publish` 等待代理确认，并检查同次必达派发的退回。`ErrUnroutable` 表示没有匹配队列。`ErrUnconfirmed` 表示派发结果未知。任务和事件携带稳定的消息标识供后续业务去重。事务发件箱和订阅者副作用登记由 M1.7 使用此接口实现。
 
 运行 `./dev test-rabbitmq` 会创建独立凭据、隔离网络和临时持久卷，使用真实节点完成重发、进程接管、路由、权限和节点中断验收，结束后清理本次测试环境。传入发行包路径可直接验证包内的 `platform` 程序。单节点恢复测试输出已确认编号、恢复后的实际流尾、逐条读回结果、接管时间与批量吞吐。[镜像锁](deploy/rabbitmq-image) · [复跑入口](deploy/test-rabbitmq.sh) · [T1.2.3 验收记录](docs/acceptance/2026-12-08-t1.2.3.md)
+
+## 模块缓存与文件存储
+
+**缓存的保存边界。** 业务数据写 PostgreSQL，监测序列写 ClickHouse，文件内容写文件存储。缓存保存这些数据的可重建副本和允许失效的临时状态。缓存丢失后从相应的持久来源重建，丢失的会话要求重新登录。需要严格互斥的业务规则使用数据库约束。可靠投递使用消息接口。
+
+**缓存调用。** 装配时用 `valkey.Open(endpoint, namespace)` 连接单节点，调用方依赖 `cache.Store`，单元测试可注入 `memory.New()`。地址支持 `valkey://` 和 TLS 的 `valkeys://`。同一实例的副本共享命名空间，值、租约和频道分别隔离。客户端由装配方关闭。[缓存接口](internal/infra/cache/cache.go) · [Valkey 适配器](internal/infra/cache/valkey/store.go)
+
+| 操作 | 调用约定 |
+|---|---|
+| 取值、写入和过期 | `Get` 以 `found` 表示命中，后端故障返回错误。空字节值也能命中。`Put` 替换旧值及其有效期，TTL 为零时持续到主动失效或缓存丢失。`Expire` 为已有值设置新的正有效期，精度为毫秒。`Delete` 可重复调用。 |
+| 租约 | `TryLock` 一次写入唯一令牌和正租期。竞争失败返回 `acquired=false`。`Release` 原子比较令牌再删除，租期结束或已换主时返回 `released=false`。拿锁的工作要能承受重复执行。 |
+| 通知 | `Subscribe` 收到订阅确认后返回。用 `Next` 读取该频道的新通知，结束时调用 `Close`。订阅上下文取消或连接中断会唤醒读者。缓冲耗尽返回 `ErrLagged`。调用方重新订阅后从权威来源读取当前状态。 |
+
+**文件调用。** 为平台准备独占、区分大小写的本地目录，通过 `local.Open(directory)` 装配 `filestore.Store`。键使用相对的 UTF-8 路径，最长 1,024 字节，每段最长 255 字节，点号开头的段留给适配器。`Put` 流式接收原始字节，回读校验后刷盘、改名、同步目录，返回键、大小和 SHA-256。相同键和内容可重试，内容冲突返回 `ErrConflict`。写入中断留下的临时文件仅在适配器内部可见，同键重试在取得目录锁后重新写入。[文件对象接口](internal/infra/filestore/store.go) · [本地实现](internal/infra/filestore/local/store.go)
+
+`ReadRange` 按字节偏移和长度读取，允许在末尾读零字节，负数和越界返回 `ErrRange`，缺失对象可用 `errors.Is(err, fs.ErrNotExist)` 判定。使用完关闭读取器。`List` 按字面前缀逐项返回已封存对象，顺序由后端决定。`Delete` 可重入，由调用方核对引用和保留条件。
+
+**登记与候选。** 模块调用 `filestore.SealAndRegister`，并提供按业务键幂等的 `Register` 和查询该笔引用的 `Registered`。文件封存成功才执行登记。提交应答丢失时，查询要核对业务键、对象键、大小与摘要。登记结果仍未确认时，返回已封存对象和错误，供调用方重查或补登记。对于原始归档，这个查询将由信封登记方提供。[封存与登记接口](internal/infra/filestore/register.go)
+
+运行 `filestore.Candidates` 时传入所属前缀、宽限期截止时刻和权威状态查询。查询确认该次尝试已放弃且没有有效引用时才返回放弃时刻。在写、有引用、待补登记或提交结果不明时返回零值。封存和放弃均早于截止时刻的对象才进入候选，早于本次封存的旧放弃记录失效。查询失败时整次扫描返回错误。T1.7.3 的调度器负责取得清理权、复核引用和执行删除。
+
+本地目录及内存替身的 G9 共用用例和写进程中断用例运行 `./dev test`。真实缓存、数据库登记及缓存重建运行 `./dev test-valkey`。后者在隔离内网启动固定镜像，断网编译测试程序，用真实引用重读原件，最后销毁测试环境。[共用文件用例](internal/infra/filestore/store_test.go) · [缓存与持久引用联验](internal/infra/cache/storage_integration_test.go)
 
 ## 从归档断网构建
 
