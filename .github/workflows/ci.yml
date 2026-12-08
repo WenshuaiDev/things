@@ -54,18 +54,27 @@ jobs:
           compression-level: 0
 
   retrieve:
-    name: Retrieve by commit
+    name: Retrieve by commit (${{ matrix.arch }})
     needs: build
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       actions: read
     env:
+      ARCH: ${{ matrix.arch }}
       REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Download and verify the published executable without a checkout
         run: |
-          artifact="platform-$REVISION-linux-amd64"
+          artifact="platform-$REVISION-linux-$ARCH"
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir received
           cd received
           tar xzf "$artifact.tar.gz"
@@ -74,6 +83,8 @@ jobs:
           expected=$(printf 'platform %s\ncommit %s' "$version" "$REVISION")
           test "$(./platform version)" = "$expected"
           test "$(jq -er '.metadata.component.hashes[] | select(.alg=="SHA-256").content' sbom.cdx.json)" = "$(sha256sum platform | cut -d' ' -f1)"
+          grep -Fx "commit=$REVISION" build.txt
+          grep -Fx "platform=linux/$ARCH" build.txt
           grep -Fx "log=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" build.txt
           ./platform version
 
