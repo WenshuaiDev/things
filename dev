@@ -6,6 +6,10 @@ cd "$root"
 IFS= read -r image < deploy/go-image
 action=${1-}
 case "$action" in
+    test-valkey)
+        shift
+        exec sh deploy/test-valkey.sh "$@"
+        ;;
     test-postgres)
         shift
         exec sh deploy/test-postgres.sh "$@"
