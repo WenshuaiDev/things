@@ -81,6 +81,10 @@ func checkObjects(t *testing.T, writer, reader filestore.Store) {
 	put(t, reader, key, data)
 	put(t, writer, "archive", "")
 	put(t, writer, "archive/second", "two")
+	put(t, writer, ".metadata/版本", "one")
+	if got := read(t, reader, ".metadata/版本", 0, 3); got != "one" {
+		t.Fatal(got)
+	}
 	if got := read(t, reader, key, 3, 4); got != "3456" {
 		t.Fatalf("range = %q", got)
 	}
@@ -202,6 +206,23 @@ func TestWriteFailurePrecedesRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := keys(t, s, ""); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestUncertainRegistrationKeepsSealedObject(t *testing.T) {
+	s := openLocal(t, t.TempDir())
+	saveErr := errors.New("commit response lost")
+	checkErr := errors.New("reference owner offline")
+	ref := registerFuncs{
+		save:   func(context.Context, filestore.Object) error { return saveErr },
+		exists: func(context.Context, filestore.Object) (bool, error) { return false, checkErr },
+	}
+	obj, err := filestore.SealAndRegister(t.Context(), s, "uncertain", strings.NewReader("bytes"), ref)
+	if !errors.Is(err, saveErr) || !errors.Is(err, checkErr) || obj.Key != "uncertain" {
+		t.Fatalf("uncertain registration returned %+v, %v", obj, err)
+	}
+	if got := read(t, s, obj.Key, 0, obj.Size); got != "bytes" {
 		t.Fatal(got)
 	}
 }

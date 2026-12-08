@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -115,5 +116,38 @@ func TestInterruptedFileWriter(t *testing.T) {
 				t.Fatalf("recovery register: %+v %d %v", obj, calls, err)
 			}
 		})
+	}
+}
+
+func TestRetryDoesNotStageASecondCopy(t *testing.T) {
+	root := t.TempDir()
+	s := openLocal(t, root)
+	original := put(t, s, "retry", "1234")
+	dir := filepath.Join(root, "retry")
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0700) })
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	finished := make(chan error, 1)
+	go func() {
+		obj, err := s.Put(t.Context(), "retry", reader)
+		if err == nil && obj != original {
+			err = errors.New("retry changed receipt")
+		}
+		reader.CloseWithError(err)
+		finished <- err
+	}()
+	if _, err := writer.Write([]byte("1234")); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("retry staged an extra payload: %v, %v", entries, err)
+	}
+	writer.Close()
+	if err := <-finished; err != nil {
+		t.Fatal(err)
 	}
 }

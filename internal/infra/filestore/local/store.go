@@ -91,31 +91,20 @@ func (s *Store) Put(ctx context.Context, key string, source io.Reader) (filestor
 	defer dir.Close()
 	tmp, final := key+"/"+partial, key+"/"+sealed
 	// Under the lock, a leftover partial can only belong to a dead writer.
-	file, err := s.root.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
-	if err != nil {
+	if err := s.root.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return filestore.Object{}, err
 	}
-	defer s.root.Remove(tmp)
-	defer file.Close()
-	obj, err := filestore.Copy(ctx, file, key, source)
-	if err != nil {
-		return filestore.Object{}, err
-	}
-	if _, err = file.Seek(0, io.SeekStart); err != nil {
-		return filestore.Object{}, err
-	}
-	check, err := filestore.Copy(ctx, io.Discard, key, file)
-	if err != nil {
-		return filestore.Object{}, err
-	}
-	if check != obj {
-		return filestore.Object{}, fmt.Errorf("staged object %q failed readback", key)
-	}
+	var obj filestore.Object
 	existing, err := s.root.Open(final)
 	switch {
 	case err == nil:
+		defer existing.Close()
+		// Recovery must also work when there is no room for a second copy.
+		obj, err = filestore.Copy(ctx, io.Discard, key, source)
+		if err != nil {
+			return filestore.Object{}, err
+		}
 		prior, err := filestore.Copy(ctx, io.Discard, key, existing)
-		existing.Close()
 		if err != nil {
 			return filestore.Object{}, err
 		}
@@ -123,11 +112,9 @@ func (s *Store) Put(ctx context.Context, key string, source io.Reader) (filestor
 			return filestore.Object{}, fmt.Errorf("%w: %s", filestore.ErrConflict, key)
 		}
 	case errors.Is(err, fs.ErrNotExist):
-		now := time.Now()
-		if err = s.root.Chtimes(tmp, now, now); err != nil {
-			return filestore.Object{}, err
-		}
-		if err = file.Sync(); err != nil {
+		defer s.root.Remove(tmp)
+		obj, err = s.writeStage(ctx, key, tmp, source)
+		if err != nil {
 			return filestore.Object{}, err
 		}
 		if err = ctx.Err(); err != nil {
@@ -143,6 +130,34 @@ func (s *Store) Put(ctx context.Context, key string, source io.Reader) (filestor
 		return filestore.Object{}, err
 	}
 	return obj, nil
+}
+
+func (s *Store) writeStage(ctx context.Context, key, tmp string, source io.Reader) (obj filestore.Object, err error) {
+	file, err := s.root.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return obj, err
+	}
+	// A delayed write error on close must reach Put before it publishes this file.
+	defer func() { err = errors.Join(err, file.Close()) }()
+	obj, err = filestore.Copy(ctx, file, key, source)
+	if err != nil {
+		return obj, err
+	}
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		return obj, err
+	}
+	check, err := filestore.Copy(ctx, io.Discard, key, file)
+	if err != nil {
+		return obj, err
+	}
+	if check != obj {
+		return obj, fmt.Errorf("staged object %q failed readback", key)
+	}
+	now := time.Now()
+	if err = s.root.Chtimes(tmp, now, now); err != nil {
+		return obj, err
+	}
+	return obj, file.Sync()
 }
 
 type section struct {

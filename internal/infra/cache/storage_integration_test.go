@@ -122,6 +122,11 @@ func TestFileRegistration(t *testing.T) {
 	if !ok || err != nil {
 		t.Fatalf("lost reply = %v,%v", ok, err)
 	}
+	// The same digest and business id at another key cannot confirm this attempt.
+	other, err := filestore.SealAndRegister(ctx, store, "cases/other", strings.NewReader(data), attachmentRef{db, "live", ""})
+	if err == nil || other.SHA256 != published.SHA256 || other.Key == published.Key {
+		t.Fatalf("different reference treated as committed: %+v, %v", other, err)
+	}
 	for _, key := range []string{"repair", "uncertain", "previous-attempt"} {
 		_, err := store.Put(ctx, "cases/"+key, strings.NewReader(data))
 		must(t, err)

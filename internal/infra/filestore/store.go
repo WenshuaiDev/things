@@ -47,7 +47,7 @@ func CheckKey(key string) error {
 		return fs.ErrInvalid
 	}
 	for part := range strings.SplitSeq(key, "/") {
-		if strings.HasPrefix(part, ".") || len(part) > 255 {
+		if part == ".sealed" || part == ".partial" || len(part) > 255 {
 			return fs.ErrInvalid
 		}
 	}

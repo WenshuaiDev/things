@@ -151,7 +151,7 @@ export THINGS_RABBITMQ_CONFIG_FILE=/run/secrets/things-rabbitmq-install.json
 | 租约 | `TryLock` 一次写入唯一令牌和正租期。竞争失败返回 `acquired=false`。`Release` 原子比较令牌再删除，租期结束或已换主时返回 `released=false`。拿锁的工作要能承受重复执行。 |
 | 通知 | `Subscribe` 收到订阅确认后返回。用 `Next` 读取该频道的新通知，结束时调用 `Close`。订阅上下文取消或连接中断会唤醒读者。缓冲耗尽返回 `ErrLagged`。调用方重新订阅后从权威来源读取当前状态。 |
 
-**文件调用。** 为平台准备独占、区分大小写的本地目录，通过 `local.Open(directory)` 装配 `filestore.Store`。键使用相对的 UTF-8 路径，最长 1,024 字节，每段最长 255 字节，点号开头的段留给适配器。`Put` 流式接收原始字节，回读校验后刷盘、改名、同步目录，返回键、大小和 SHA-256。相同键和内容可重试，内容冲突返回 `ErrConflict`。写入中断留下的临时文件仅在适配器内部可见，同键重试在取得目录锁后重新写入。[文件对象接口](internal/infra/filestore/store.go) · [本地实现](internal/infra/filestore/local/store.go)
+**文件调用。** 为平台准备独占、区分大小写的本地目录，通过 `local.Open(directory)` 装配 `filestore.Store`。键使用相对的 UTF-8 路径，最长 1,024 字节，每段最长 255 字节，`.partial`、`.sealed` 为保留名称。`Put` 流式接收原始字节，回读校验后刷盘、改名、同步目录，返回键、大小和 SHA-256。同键重试时流式核对输入和已封存的文件，相同内容可直接复用，内容冲突返回 `ErrConflict`。中断的临时写入仅在适配器内部可见，重试在取得目录锁后处理残留。[文件对象接口](internal/infra/filestore/store.go) · [本地实现](internal/infra/filestore/local/store.go)
 
 `ReadRange` 按字节偏移和长度读取，允许在末尾读零字节，负数和越界返回 `ErrRange`，缺失对象可用 `errors.Is(err, fs.ErrNotExist)` 判定。使用完关闭读取器。`List` 按字面前缀逐项返回已封存对象，顺序由后端决定。`Delete` 可重入，由调用方核对引用和保留条件。
 
