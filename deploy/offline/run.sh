@@ -17,7 +17,7 @@ for flags in /sys/class/net/*/flags; do
 done
 cmp deploy/go-image /inputs/go-image || { echo "Archived Go base differs from deploy/go-image" >&2; exit 1; }
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# Docker removes this container, including Go's read-only module directories.
 export HOME="$work/home" GOPATH="$work/gopath" GOCACHE="$work/gocache" GOMODCACHE="$work/modules"
 export GOPROXY=file:///inputs/go GOSUMDB=off GOVCS='*:off' GOTELEMETRY=off
 export PYTHONDONTWRITEBYTECODE=1

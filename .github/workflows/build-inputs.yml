@@ -2,7 +2,7 @@ name: Publish offline build inputs
 on:
   workflow_dispatch:
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['build-inputs-*']
     paths:
       - '.github/workflows/build-inputs.yml'

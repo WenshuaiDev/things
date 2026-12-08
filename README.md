@@ -62,7 +62,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 同机复跑只需 `./dev offline`。容器固定使用本地镜像 ID，禁止拉取镜像，只有回环网络。源码以只读方式挂载，Go 模块、编译缓存、契约工具安装目录均从空目录开始。程序包写入 `.bin/dist/platform-<完整提交号>-linux-<架构>.tar.gz`。普通的 `./dev build` 也会在可执行文件旁生成 `.bin/sbom.cdx.json`。
 
-归档包含 Go 基础镜像、Node 与 Python 工具所需文件、Go 模块代理目录、pnpm 离线包库和校验过的 Python wheels。更新依赖时，修改 [工具锁定文件](deploy/contract-tools/) 或 `go.mod`、`go.sum`。仓库内的依赖更新推送触发 [输入归档工作流](.github/workflows/build-inputs.yml)。从两个成功任务的摘要取回各自的锁定行，核对后更新 `images.lock` 并复跑同一条断网构建。新归档按摘要保存，已有提交继续引用原归档。
+归档包含 Go 基础镜像、Node 与 Python 工具所需文件、Go 模块代理目录、pnpm 离线包库和校验过的 Python wheels。更新依赖时，修改 [工具锁定文件](deploy/contract-tools/) 或 `go.mod`、`go.sum`。维护者为该提交推送 `build-inputs-*` 标签或手动运行 [输入归档工作流](.github/workflows/build-inputs.yml)。从两个成功任务的摘要取回各自的锁定行，核对后更新 `images.lock` 并复跑同一条断网构建。新归档按摘要保存，已有提交继续引用原归档。
 
 ## 按提交号取回程序
 
@@ -71,7 +71,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 在装有 GitHub CLI 的 Linux 机器上，使用有仓库读取权限的账号登录，设置实际提交号和架构后执行下列命令。也可在仓库 Actions 页打开该提交的成功运行，下载同名制品并查看日志。
 
 ```sh
-commit=<完整提交号>
+commit='替换为完整提交号'
 arch=amd64
 repo=WenshuaiDev/things
 run=$(gh api --method GET "repos/$repo/actions/runs" -f head_sha="$commit" -f status=success \
