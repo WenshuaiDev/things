@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"things/internal/kernel/buildinfo"
+	"github.com/WenshuaiDev/things/internal/kernel/buildinfo"
 )
 
 func TestVersion(t *testing.T) {

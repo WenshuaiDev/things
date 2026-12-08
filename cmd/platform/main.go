@@ -5,7 +5,7 @@ import (
 	"io"
 	"os"
 
-	"things/internal/kernel/buildinfo"
+	"github.com/WenshuaiDev/things/internal/kernel/buildinfo"
 )
 
 func main() {

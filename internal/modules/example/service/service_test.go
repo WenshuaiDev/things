@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"things/internal/modules/example/biz"
-	"things/internal/modules/example/data"
-	"things/internal/modules/example/service"
+	"github.com/WenshuaiDev/things/internal/modules/example/biz"
+	"github.com/WenshuaiDev/things/internal/modules/example/data"
+	"github.com/WenshuaiDev/things/internal/modules/example/service"
 )
 
 func TestName(t *testing.T) {

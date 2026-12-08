@@ -1,7 +1,7 @@
 // Package service exposes the example module's lookup operation to callers.
 package service
 
-import "things/internal/modules/example/biz"
+import "github.com/WenshuaiDev/things/internal/modules/example/biz"
 
 type Service struct {
 	Labels biz.Labels
