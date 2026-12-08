@@ -10,6 +10,10 @@ case "$action" in
         shift
         exec sh deploy/test-postgres.sh "$@"
         ;;
+    test-clickhouse)
+        shift
+        exec sh deploy/test-clickhouse.sh "$@"
+        ;;
     fetch-inputs|offline|nightly)
         . ./deploy/offline/image.sh
         select_inputs

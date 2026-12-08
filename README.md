@@ -1,6 +1,6 @@
 # Things 交通基础设施健康监测平台
 
-平台后端由 `cmd/platform` 生成一个可执行文件。`platform version` 打印构建身份，`platform server` 通过 HTTP 和 gRPC 提供同一版本查询，`platform migrate` 管理 PostgreSQL 业务库结构。
+平台后端由 `cmd/platform` 生成一个可执行文件。`platform version` 打印构建身份，`platform server` 通过 HTTP 和 gRPC 提供同一版本查询，`platform migrate` 管理 PostgreSQL 业务库和 ClickHouse 时序库的结构。
 
 ## 从干净检出构建
 
@@ -42,6 +42,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 | `./dev interop` | 构建并启动实际服务，核对 CLI、TypeScript HTTP 客户端、Python gRPC 客户端和 OpenAPI 响应 |
 | `./dev test` | 运行所有 Go 包的测试，包括测试模块 |
 | `./dev test-postgres` | 在隔离的 PostgreSQL 18 上实测迁移、并发、事务和时间区间，结束时清理测试环境 |
+| `./dev test-clickhouse` | 在 ClickHouse 26.8 单节点和两副本三 Keeper 上复验发行迁移、每档十万条标量测值的批写、查询、聚合和重试 |
 | `./dev fmt` | 格式化 Go 源码 |
 | `./dev check` | 检查接口契约、Go 格式、`go vet`、模块分层与公开包引用 |
 | `./dev verify` | 检查、测试、构建，核验静态 ELF、命令行版本和两个客户端的实际响应 |
@@ -73,6 +74,26 @@ export THINGS_POSTGRES_DSN_FILE=/run/secrets/things-postgres-dsn
 连接池上限按角色读取 `THINGS_POSTGRES_API_MAX_OPEN`、`THINGS_POSTGRES_PIPELINE_MAX_OPEN`、`THINGS_POSTGRES_WORKER_MAX_OPEN`，初始默认值各为 8，可分别设为正整数。维护命令使用 `THINGS_POSTGRES_MIGRATE_MAX_OPEN`，默认为 1。
 
 **集成验收。** 从仓库根目录运行 `./dev test-postgres`。首次运行会取得固定摘要的构建归档和 PostgreSQL 镜像。测试程序在断网容器编译，在独立 Docker 内网中连接临时数据库。测试用两份模块清单验证真实命令，数据库会报告两个迁移进程之间的等待关系。CI 将本提交的发行归档路径传给同一入口，实测包中的可执行文件。[PostgreSQL 镜像锁](deploy/postgres-image) · [T1.2.1 验收记录](docs/acceptance/2026-12-08-t1.2.1.md)
+
+## 初始化与核验时序库
+
+先在 ClickHouse 建一个专用数据库。单节点的原生连接串形如 `clickhouse://user:password@node-a:9000/things`。同一分片的两副本使用 `clickhouse://user:password@node-a:9000,node-b:9000/things`，两端数据库名相同，Keeper 连接、相同的 `shard` 和各自唯一的 `replica` 宏须已配置。连接串放在运行账号可读的文件中。使用 TLS 的现场将端口换为安全原生端口，并设置 `secure=true` 及受信的服务端证书链。
+
+```sh
+export THINGS_CLICKHOUSE_DSN_FILE=/run/secrets/things-clickhouse-dsn
+./platform migrate --store clickhouse
+./platform migrate --store clickhouse --check
+```
+
+首次安装输出的 `applied` 是各节点新记入的迁移数之和，再次执行为零。`--check` 只读核对每个节点的迁移历史、脚本 SHA-256 和真实建表定义，两副本另核对 Keeper 路径和成员名称。建表成功、历史登记失败时，用同一制品重跑，已存在的表须与内嵌定义相符才能补记。测试环境也可通过 `THINGS_CLICKHOUSE_DSN` 提供连接串，两种来源择一。[迁移模板](internal/infra/clickhouse/migrations/0001_scalar_samples.sql)
+
+**数据链路开发。** 入库方调用 `timeseries.Store.WriteBatch`，同批重试沿用原标记、样本及顺序。配置取自 `clickhouse.Options()`，用 `clickhouse.Open(ctx, opts)` 装配真实实现，单元测试用 `memory.New()`。批内为有限浮点标量，每条带测点 UUID、UTC 观测时刻、正版本号。观测时刻精确到微秒，支持范围从 1900-01-01 UTC 至 2262-04-11 23:47:16.854775 UTC（含）。同键同版本对应不可变内容，更正值由调用方分配更高版本。标准流入库器可用流分区和位置范围生成批次标记。[Go 存储契约](internal/infra/timeseries/store.go)
+
+客户端采用同步列式批写。成功表示接收节点已确认，双副本异步复制。调用方需要立即读到刚写入的值时，可以将写入和随后的读取固定到同一节点。发送后的应答丢失会返回可用 `errors.Is` 判断的 `timeseries.ErrUnconfirmed`，调用方保留原批重试，收到成功后再推进消费位置。单节点的批次日志保留最近 1,024 个块，复制表配置同样的数量上限，并受复制日志保留时间限制。即使批次标记已过期，`ReadPoint` 和 `Aggregate` 仍通过 `FINAL` 取所选副本上同键的最高版本。
+
+`ReadPoint` 返回单个测点的观测时间升序明细，时间范围左闭右开。`Aggregate` 对指定测点集合在该窗口内的所有当前值返回计数、最小值、最大值、和及平均值，重复的测点 ID 只计一次。空集合参数被拒绝，有效查询零命中时计数和统计字段均为零。阶段 2 的统一数据服务在这层之上实施身份、范围及披露规则。[共用读写用例](internal/infra/timeseries/store_test.go)
+
+**实测入口。** 运行 `./dev test-clickhouse`。也可传入本机架构的发行包路径，以包内程序执行迁移。本地和 CI 使用同一 Compose 编排，依次建立单节点、两副本三 Keeper 的独立内网环境，完成后清理。合并前后的查询结果、两副本写入确认边界和资源数据见 [T1.2.2 验收记录](docs/acceptance/2026-12-08-t1.2.2.md)。[锁定镜像](deploy/clickhouse-image) · [开发与测试编排](deploy/clickhouse/compose.yml)
 
 ## 从归档断网构建
 
@@ -167,6 +188,6 @@ gh run view "$run" --repo "$repo" --log
 | 平台版本 | 根目录 `VERSION` 是单一来源，采用 `主.次.补丁` 和可选预发行标识。构建时写入程序 |
 | Git 提交号 | 来自本次检出的 `HEAD`，构建时写入程序。交付人员可以脱离源码和 Git 查询 |
 | 插件契约版本 | 表示内核与插件接口的兼容性，供清单的 `kernel_api` 声明范围。首份契约发布时单独定版 |
-| 数据库结构版本 | 由程序内已装配模块的迁移清单确定，首版为 `platform-base=1`。实际进度、脚本名、SHA-256 和执行时间记录在 `platform.migration_history` |
+| 数据库结构版本 | PostgreSQL 首版为 `platform-base=1`，进度和脚本摘要记录在 `platform.migration_history`。ClickHouse 首版为 `timeseries=1`，每个节点在专用库的 `timeseries_migrations` 记录本节点的脚本、摘要及完成时间 |
 
 项目的业务设计、技术决策和任务验收依据分别见[系统设计方案](docs/design/00-system-solution.md)、[技术栈与系统架构](docs/design/01-system-architecture.md)、[工程底座计划](docs/plan/p1-foundation.md)。
