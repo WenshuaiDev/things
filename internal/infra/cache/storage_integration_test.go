@@ -32,7 +32,7 @@ func openCache(t *testing.T, namespace string) *valkey.Store {
 func TestValkeyContract(t *testing.T) {
 	a := openCache(t, "contract")
 	b := openCache(t, "contract")
-	checkCache(t, a, b)
+	checkCache(t, a, b, openCache(t, "contract"))
 	other := openCache(t, "another")
 	must(t, a.Put(t.Context(), "isolation", []byte("mine"), 0))
 	value(t, other, "isolation", nil, false)

@@ -37,7 +37,7 @@ func value(t *testing.T, s cache.Store, key string, want []byte, found bool) {
 	}
 }
 
-func checkCache(t *testing.T, a, b cache.Store) {
+func checkCache(t *testing.T, a, b, contender cache.Store) {
 	ctx := t.Context()
 	t.Run("TTL-and-invalidation", func(t *testing.T) {
 		raw := []byte{0, 255, 3}
@@ -101,13 +101,13 @@ func checkCache(t *testing.T, a, b cache.Store) {
 		if ok, err = a.Release(ctx, old); err != nil || ok {
 			t.Fatalf("old release = %v,%v", ok, err)
 		}
-		if _, ok, err = a.TryLock(ctx, "same", time.Second); err != nil || ok {
+		if _, ok, err = contender.TryLock(ctx, "same", time.Second); err != nil || ok {
 			t.Fatalf("stole active lease: %v,%v", ok, err)
 		}
 		if ok, err = b.Release(ctx, next); err != nil || !ok {
 			t.Fatalf("owner release = %v,%v", ok, err)
 		}
-		if _, ok, err = a.TryLock(ctx, "same", time.Second); err != nil || !ok {
+		if _, ok, err = contender.TryLock(ctx, "same", time.Second); err != nil || !ok {
 			t.Fatalf("reacquire = %v,%v", ok, err)
 		}
 		value(t, b, "same", []byte("module value"), true)
@@ -159,7 +159,7 @@ func checkCache(t *testing.T, a, b cache.Store) {
 
 func TestMemoryContract(t *testing.T) {
 	s := memory.New()
-	checkCache(t, s, s)
+	checkCache(t, s, s, s)
 }
 
 func TestSlowSubscriberGetsRecoverySignal(t *testing.T) {
