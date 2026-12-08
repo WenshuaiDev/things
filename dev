@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+cd "$root"
+image=golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+set -- "$image" bash deploy/dev.sh "$@"
+
+# Linked worktrees keep their Git metadata outside the source directory.
+if [ -f .git ]; then
+    IFS= read -r pointer < .git
+    git_dir=$(cd "${pointer#gitdir: }" && pwd -P)
+    set -- -v "$git_dir:$git_dir:ro" "$@"
+    if [ -f "$git_dir/commondir" ]; then
+        IFS= read -r relative_common < "$git_dir/commondir"
+        common_dir=$(cd "$git_dir" && cd "$relative_common" && pwd -P)
+        if [ "$common_dir" != "$git_dir" ]; then
+            set -- -v "$common_dir:$common_dir:ro" "$@"
+        fi
+    fi
+fi
+
+uid=$(id -u)
+exec docker run --rm --user "$uid:$(id -g)" \
+    -v "$root:$root" -w "$root" \
+    -v "things-go-1.27-$uid:/go" -e GOCACHE=/go/build-cache \
+    -e CGO_ENABLED=0 -e GOTOOLCHAIN=local -e GIT_OPTIONAL_LOCKS=0 \
+    "$@"

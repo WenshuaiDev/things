@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+binary="$PWD/.bin/platform"
+module=$(go list -m)
+
+build() {
+    version=$(<VERSION)
+    local number='(0|[1-9][0-9]*)' suffix='[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*'
+    local pattern="^$number\.$number\.$number(-$suffix)?(\+$suffix)?$"
+    if [[ ! $version =~ $pattern ]]; then
+        echo 'Invalid platform version in VERSION.' >&2
+        return 1
+    fi
+    revision=$(git rev-parse --verify 'HEAD^{commit}')
+    changes=$(git status --porcelain --untracked-files=normal)
+    if [[ -n "$changes" ]]; then
+        revision="$revision-dirty"
+    fi
+    local pkg="$module/internal/kernel/buildinfo"
+    mkdir -p .bin
+    go build -mod=readonly -buildvcs=false -trimpath \
+        -ldflags="-X $pkg.version=$version -X $pkg.commit=$revision" \
+        -o "$binary" ./cmd/platform
+    printf 'Built .bin/platform (%s, %s)\n' "$version" "$revision"
+}
+
+format_go() {
+    git ls-files --cached --others --exclude-standard -z -- '*.go' |
+        while IFS= read -r -d '' path; do
+            if [[ -f "$path" && ! -L "$path" ]]; then printf './%s\0' "$path"; fi
+        done | xargs -0 -r gofmt "$1"
+}
+
+check() {
+    local unformatted
+    unformatted=$(format_go -l)
+    if [[ -n "$unformatted" ]]; then
+        printf 'Run ./dev fmt to format:\n%s\n' "$unformatted" >&2
+        return 1
+    fi
+    go vet ./...
+    go list -f '{{range .Imports}}{{$.ImportPath}} {{.}}{{"\n"}}{{end}}' ./... |
+        awk -v prefix="$module/internal/" -f deploy/check-layers.awk
+}
+
+verify_binary() {
+    local headers dynamic actual expected
+    headers=$(readelf -lW "$binary")
+    dynamic=$(readelf -dW "$binary")
+    if [[ "$headers" == *" INTERP "* || "$dynamic" == *"(NEEDED)"* ]]; then
+        echo 'Expected a static ELF with no interpreter or shared libraries.' >&2
+        return 1
+    fi
+    actual=$(cd / && "$binary" version)
+    expected=$(printf 'platform %s\ncommit %s' "$version" "$revision")
+    if [[ "$actual" != "$expected" ]]; then
+        printf 'Expected:\n%s\nActual:\n%s\n' "$expected" "$actual" >&2
+        return 1
+    fi
+    printf '%s\nVerified static ELF and build identity.\n' "$actual"
+}
+
+if [[ $# -eq 1 ]]; then
+    case "$1" in
+        build)   build; exit ;;
+        version) cd /; exec "$binary" version ;;
+        test)    exec go test ./... ;;
+        check)   check; exit ;;
+        fmt)     format_go -w; exit ;;
+        acceptance) exec bash deploy/acceptance.sh ;;
+        verify)
+            check
+            go test ./...
+            build
+            verify_binary
+            exit
+            ;;
+    esac
+fi
+echo 'usage: ./dev {build|version|test|check|fmt|verify|acceptance}' >&2
+exit 2
