@@ -18,11 +18,16 @@ cd things
 
 检出时需要能访问 GitHub。Docker Desktop 如果需要借用本机的 HTTPS 代理，请在上面命令的 `"$image"` 前加入 `-e https_proxy=http://host.docker.internal:端口`，端口使用本机代理的监听端口。已有 Git 的开发者也可以直接运行 `git clone https://github.com/WenshuaiDev/things.git`。
 
-核验本机尚未发布的提交时，在源仓库根目录执行 `source_repo=$PWD`，再进入用于存放副本的空目录运行下列命令。将 `ref` 设为待验提交的完整提交号，随后进入 `things` 执行相同的构建与版本命令。
+核验本机提交时，在源仓库根目录设置 `source_repo=$PWD` 和 `ref=HEAD`，也可将 `ref` 设为待验提交的完整提交号。如果当前检出由 `git worktree add` 创建，在该检出执行下面两行，取得容器要挂载的共享 Git 目录和当前提交。
 
 ```sh
-ref=HEAD
-IFS= read -r image < "$source_repo/deploy/go-image"
+source_repo=$(git rev-parse --path-format=absolute --git-common-dir)
+ref=$(git rev-parse HEAD)
+```
+
+在待验检出执行 `IFS= read -r image < deploy/go-image` 读取项目的镜像锁，然后进入用于存放副本的空目录运行以下克隆命令。进入 `things` 即可执行构建或开发环境命令。
+
+```sh
 docker run --rm --user "$(id -u):$(id -g)" \
     -v "${source_repo}:${source_repo}:ro" -v "$PWD:/out" -w /out "$image" \
     sh -ec 'git clone --no-local "$1" things && git -C things switch --detach "$2"' \
@@ -78,7 +83,9 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 同一检出重复执行 `./dev env up` 会复用凭据和数据卷，并以当前源码复核迁移。PostgreSQL、ClickHouse 和 RabbitMQ 各有专属卷。Valkey 的内容随容器重建而清空。私有凭据、消息角色配置和本地文件保存在已被 Git 忽略的 `.bin/dev-env/`。清理前保留需要的数据。执行 `./dev env reset` 会清空该检出的卷和文件目录，再建好初始环境。执行 `./dev env destroy` 会删除该项目的容器、网络、卷及上述本地目录。
 
-每次 `test-integration` 分配独立项目、库、消息虚拟主机、账号和文件目录。它在真实节点上执行空库迁移、消息节点中断、缓存替换，以及 ClickHouse 单节点和两副本三 Keeper 的验证。用例失败时命令保留首次诊断到标准错误，并清理本轮资源。并发执行两次可复验隔离。单项排查沿用上表四个 `test-*` 命令。CI 在两个原生架构上把本次发行程序包传给 `test-integration`，它在启动服务前核对包内 `middleware-images.lock`，在启动后核对实际运行镜像。该文件来自 `deploy/{postgres,clickhouse,rabbitmq,valkey}-image`，也是 T1.8.1 离线发行清单的中间件输入。[共用编排](deploy/compose.yml) · [生命周期与并发验收](deploy/test-dev-env.sh)
+已有数据卷时，如果 `up` 报告凭据缺失，要保留数据就从备份恢复该检出原有的 `.bin/dev-env/credentials` 和 `.bin/dev-env/rabbit.json`，再执行 `./dev env up`。可以丢弃这些开发数据时，执行 `./dev env reset` 即可重新开始。
+
+每次 `test-integration` 分配独立项目、库、消息虚拟主机、账号和文件目录。它在真实节点上执行空库迁移、消息节点中断、缓存替换，以及 ClickHouse 单节点和两副本三 Keeper 的验证。用例失败时命令保留首次诊断到标准错误，并清理本轮资源。并发执行两次可复验隔离。单项排查沿用上表四个 `test-*` 命令。CI 在两个原生架构上把本次发行程序包传给 `test-integration`，它在启动服务前核对包内 `middleware-images.lock`，在启动后核对实际运行镜像。该文件来自 `deploy/{postgres,clickhouse,rabbitmq,valkey}-image`，也是 T1.8.1 离线发行清单的中间件输入。[共用编排](deploy/compose.yml) · [生命周期与并发验收](deploy/test-dev-env.sh) · [T1.2.5 验收记录](docs/acceptance/2026-12-08-t1.2.5.md)
 
 ## 初始化与核验业务库
 
