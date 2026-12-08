@@ -11,7 +11,14 @@ case "$action" in
         select_inputs
         if [ "$#" -gt 2 ]; then echo "usage: ./dev $action [inputs.tar]" >&2; exit 2; fi
         if [ "$action" = fetch-inputs ]; then fetch_inputs "${2-}"; exit; fi
-        if [ "$#" = 2 ]; then docker image load -i "$2"; fi
+        if [ "$#" = 2 ]; then
+            loaded=$(docker image load -i "$2")
+            printf '%s\n' "$loaded"
+            if ! printf '%s\n' "$loaded" | grep -Fxq "Loaded image: $local_tag"; then
+                echo "Input archive $2 did not load the expected image $local_tag" >&2
+                exit 1
+            fi
+        fi
         verify_inputs
         mkdir -p .bin/dist
         set -- --network none --pull never --platform "$platform" \

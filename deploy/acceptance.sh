@@ -98,7 +98,19 @@ rsc.io/quote v1.5.2 h1:w5fcysjrx7yqtD/aO+QwRjYZOKnaM9Uh2b40tElTs3Y=
 rsc.io/quote v1.5.2/go.mod h1:LzX7hefJvL54yjefDEDHNONDjII0t9xZLPXsUe+TKr0=
 SUMS
     printf 'package main\n\nimport _ "rsc.io/quote"\n' > cmd/platform/missing_input.go
-    expect_failure build 'rsc.io/quote@v1.5.2'
+    # Withhold this package even if a future version of the platform adopts it.
+    proxy="$scratch/partial-proxy"
+    mkdir -p "$proxy/rsc.io"
+    for path in /inputs/go/*; do
+        if [[ ${path##*/} != rsc.io ]]; then ln -s "$path" "$proxy/"; fi
+    done
+    for path in /inputs/go/rsc.io/*; do
+        if [[ -e $path && ${path##*/} != quote ]]; then ln -s "$path" "$proxy/rsc.io/"; fi
+    done
+    (
+        export GOPROXY="file://$proxy" GOMODCACHE="$scratch/probe-modules" GOFLAGS=-modcacherw
+        expect_failure build 'rsc.io/quote@v1.5.2'
+    )
     git restore -- go.mod go.sum
     rm cmd/platform/missing_input.go
 fi
