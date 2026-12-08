@@ -6,6 +6,10 @@ cd "$root"
 IFS= read -r image < deploy/go-image
 action=${1-}
 case "$action" in
+    test-postgres)
+        shift
+        exec sh deploy/test-postgres.sh "$@"
+        ;;
     fetch-inputs|offline|nightly)
         . ./deploy/offline/image.sh
         select_inputs
