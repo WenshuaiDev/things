@@ -21,6 +21,12 @@ type locator struct {
 	mutex  sync.Mutex
 }
 
+func (l *locator) current() *Client {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	return l.client
+}
+
 func newLocator(client *Client) *locator {
 	return &locator{
 		client: client,
@@ -167,6 +173,9 @@ func (env *Environment) maybeReconnectLocator() error {
 
 	env.locator.client = c
 	err := c.connect()
+	if env.options.SingleLocatorAttempt {
+		return err
+	}
 	tentatives := 1
 	for err != nil {
 		sleepTime := rand.Intn(5000) + (tentatives * 1000)
@@ -198,7 +207,7 @@ func (env *Environment) DeclareStream(streamName string, options *StreamOptions)
 	if err != nil {
 		return err
 	}
-	if err := env.locator.client.DeclareStream(streamName, options); err != nil && err != StreamAlreadyExists {
+	if err := env.locator.current().DeclareStream(streamName, options); err != nil && err != StreamAlreadyExists {
 		return err
 	}
 	return nil
@@ -209,7 +218,7 @@ func (env *Environment) DeleteStream(streamName string) error {
 	if err != nil {
 		return err
 	}
-	return env.locator.client.DeleteStream(streamName)
+	return env.locator.current().DeleteStream(streamName)
 }
 
 func (env *Environment) NewProducer(streamName string, producerOptions *ProducerOptions) (*Producer, error) {
@@ -219,7 +228,7 @@ func (env *Environment) NewProducer(streamName string, producerOptions *Producer
 		return nil, err
 	}
 
-	return env.producers.newProducer(env.locator.client, streamName, producerOptions, env.options.AddressResolver, env.options.RPCTimeout)
+	return env.producers.newProducer(env.locator.current(), streamName, producerOptions, env.options.AddressResolver, env.options.RPCTimeout)
 }
 
 func (env *Environment) StreamExists(streamName string) (bool, error) {
@@ -227,7 +236,7 @@ func (env *Environment) StreamExists(streamName string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return env.locator.client.StreamExists(streamName), nil
+	return env.locator.current().StreamExists(streamName), nil
 }
 
 func (env *Environment) QueryOffset(consumerName string, streamName string) (int64, error) {
@@ -235,7 +244,7 @@ func (env *Environment) QueryOffset(consumerName string, streamName string) (int
 	if err != nil {
 		return 0, err
 	}
-	return env.locator.client.queryOffset(consumerName, streamName)
+	return env.locator.current().queryOffset(consumerName, streamName)
 }
 
 // QuerySequence gets the last id stored for a producer
@@ -245,7 +254,7 @@ func (env *Environment) QuerySequence(publisherReference string, streamName stri
 	if err != nil {
 		return 0, err
 	}
-	return env.locator.client.queryPublisherSequence(publisherReference, streamName)
+	return env.locator.current().queryPublisherSequence(publisherReference, streamName)
 }
 
 func (env *Environment) StreamStats(streamName string) (*StreamStats, error) {
@@ -253,7 +262,7 @@ func (env *Environment) StreamStats(streamName string) (*StreamStats, error) {
 	if err != nil {
 		return nil, err
 	}
-	return env.locator.client.StreamStats(streamName)
+	return env.locator.current().StreamStats(streamName)
 }
 
 func (env *Environment) StreamMetaData(streamName string) (*StreamMetadata, error) {
@@ -261,7 +270,7 @@ func (env *Environment) StreamMetaData(streamName string) (*StreamMetadata, erro
 	if err != nil {
 		return nil, err
 	}
-	streamsMetadata := env.locator.client.metaData(streamName)
+	streamsMetadata := env.locator.current().metaData(streamName)
 	if streamsMetadata == nil {
 		return nil, StreamMetadataFailure
 	}
@@ -272,7 +281,7 @@ func (env *Environment) StreamMetaData(streamName string) (*StreamMetadata, erro
 
 	tentatives := 0
 	for streamMetadata == nil || streamMetadata.Leader == nil && tentatives < 3 {
-		streamsMetadata = env.locator.client.metaData(streamName)
+		streamsMetadata = env.locator.current().metaData(streamName)
 		if streamsMetadata == nil {
 			return nil, StreamMetadataFailure
 		}
@@ -296,7 +305,7 @@ func (env *Environment) NewConsumer(streamName string,
 		return nil, err
 	}
 
-	return env.consumers.NewSubscriber(env.locator.client, streamName, messagesHandler, options, env.options.AddressResolver, env.options.RPCTimeout)
+	return env.consumers.NewSubscriber(env.locator.current(), streamName, messagesHandler, options, env.options.AddressResolver, env.options.RPCTimeout)
 }
 
 func (env *Environment) NewSuperStreamProducer(superStream string, superStreamProducerOptions *SuperStreamProducerOptions) (*SuperStreamProducer, error) {
@@ -310,8 +319,8 @@ func (env *Environment) NewSuperStreamProducer(superStream string, superStreamPr
 func (env *Environment) Close() error {
 	_ = env.producers.close()
 	_ = env.consumers.close()
-	if env.locator.client != nil {
-		env.locator.client.Close()
+	if env.locator.current() != nil {
+		env.locator.current().Close()
 	}
 	env.closed = true
 	return nil
@@ -322,6 +331,9 @@ func (env *Environment) IsClosed() bool {
 }
 
 type EnvironmentOptions struct {
+	// SingleLocatorAttempt returns the first locator connection error so the caller
+	// can apply cancellation and its own retry schedule during broker downtime.
+	SingleLocatorAttempt  bool
 	ConnectionParameters  []*Broker
 	TCPParameters         *TCPParameters
 	SaslConfiguration     *SaslConfiguration
@@ -864,7 +876,7 @@ func (env *Environment) DeclareSuperStream(superStreamName string, options Super
 	if err != nil {
 		return err
 	}
-	if err := env.locator.client.DeclareSuperStream(superStreamName, options); err != nil && !errors.Is(err, StreamAlreadyExists) {
+	if err := env.locator.current().DeclareSuperStream(superStreamName, options); err != nil && !errors.Is(err, StreamAlreadyExists) {
 		return err
 	}
 	return nil
@@ -875,7 +887,7 @@ func (env *Environment) DeleteSuperStream(superStreamName string) error {
 	if err != nil {
 		return err
 	}
-	return env.locator.client.DeleteSuperStream(superStreamName)
+	return env.locator.current().DeleteSuperStream(superStreamName)
 }
 
 func (env *Environment) QueryPartitions(superStreamName string) ([]string, error) {
@@ -883,7 +895,7 @@ func (env *Environment) QueryPartitions(superStreamName string) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-	return env.locator.client.QueryPartitions(superStreamName)
+	return env.locator.current().QueryPartitions(superStreamName)
 }
 
 // StoreOffset stores the offset for a consumer for a stream
@@ -898,7 +910,7 @@ func (env *Environment) StoreOffset(consumerName string, streamName string, offs
 	if err != nil {
 		return err
 	}
-	return env.locator.client.StoreOffset(consumerName, streamName, offset)
+	return env.locator.current().StoreOffset(consumerName, streamName, offset)
 }
 
 func (env *Environment) QueryRoute(superStream string, routingKey string) ([]string, error) {
@@ -906,7 +918,7 @@ func (env *Environment) QueryRoute(superStream string, routingKey string) ([]str
 	if err != nil {
 		return nil, err
 	}
-	return env.locator.client.queryRoute(superStream, routingKey)
+	return env.locator.current().queryRoute(superStream, routingKey)
 }
 
 func (env *Environment) NewSuperStreamConsumer(superStream string, messagesHandler MessagesHandler, options *SuperStreamConsumerOptions) (*SuperStreamConsumer, error) {

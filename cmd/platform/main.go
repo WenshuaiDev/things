@@ -22,7 +22,7 @@ func run(args []string, stdout, stderr io.Writer, modules ...migrate.Module) int
 		return runServer(args[1:], stderr)
 	}
 	if len(args) != 1 || args[0] != "version" {
-		fmt.Fprintln(stderr, "usage: platform version | server [--http-addr addr] [--grpc-addr addr] | migrate [--store postgres|clickhouse] [--check]")
+		fmt.Fprintln(stderr, "usage: platform version | server [--http-addr addr] [--grpc-addr addr] | migrate [--store postgres|clickhouse|rabbitmq] [--check]")
 		return 2
 	}
 	info := buildinfo.Current()

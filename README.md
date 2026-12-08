@@ -1,6 +1,6 @@
 # Things 交通基础设施健康监测平台
 
-平台后端由 `cmd/platform` 生成一个可执行文件。`platform version` 打印构建身份，`platform server` 通过 HTTP 和 gRPC 提供同一版本查询，`platform migrate` 管理 PostgreSQL 业务库和 ClickHouse 时序库的结构。
+平台后端由 `cmd/platform` 生成一个可执行文件。`platform version` 打印构建身份，`platform server` 通过 HTTP 和 gRPC 提供同一版本查询，`platform migrate` 管理 PostgreSQL 业务库、ClickHouse 时序库及 RabbitMQ 消息拓扑。
 
 ## 从干净检出构建
 
@@ -43,6 +43,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 | `./dev test` | 运行所有 Go 包的测试，包括测试模块 |
 | `./dev test-postgres` | 在隔离的 PostgreSQL 18 上实测迁移、并发、事务和时间区间，结束时清理测试环境 |
 | `./dev test-clickhouse` | 在 ClickHouse 26.8 单节点和两副本三 Keeper 上复验发行迁移、每档十万条标量测值的批写、查询、聚合和重试 |
+| `./dev test-rabbitmq` | 在隔离的 RabbitMQ 4.4 单节点复验流重发和进程接管、仲裁队列延时与死信、事件隔离和节点恢复 |
 | `./dev fmt` | 格式化 Go 源码 |
 | `./dev check` | 检查接口契约、Go 格式、`go vet`、模块分层与公开包引用 |
 | `./dev verify` | 检查、测试、构建，核验静态 ELF、命令行版本和两个客户端的实际响应 |
@@ -94,6 +95,48 @@ export THINGS_CLICKHOUSE_DSN_FILE=/run/secrets/things-clickhouse-dsn
 `ReadPoint` 返回单个测点的观测时间升序明细，时间范围左闭右开。`Aggregate` 对指定测点集合在该窗口内的所有当前值返回计数、最小值、最大值、和及平均值，重复的测点 ID 只计一次。空集合参数被拒绝，有效查询零命中时计数和统计字段均为零。阶段 2 的统一数据服务在这层之上实施身份、范围及披露规则。[共用读写用例](internal/infra/timeseries/store_test.go)
 
 **实测入口。** 运行 `./dev test-clickhouse`。也可传入本机架构的发行包路径，以包内程序执行迁移。本地和 CI 使用同一 Compose 编排，依次建立单节点、两副本三 Keeper 的独立内网环境，完成后清理。合并前后的查询结果、两副本写入确认边界和资源数据见 [T1.2.2 验收记录](docs/acceptance/2026-12-08-t1.2.2.md)。[锁定镜像](deploy/clickhouse-image) · [开发与测试编排](deploy/clickhouse/compose.yml)
+
+## 初始化与核验消息系统
+
+安装器通过管理接口建立虚拟主机、原始流 `things.raw`、标准流 `things.standard`、每个物理分区及其路由，并配置运行账号。把下面的结构保存到仅安装账号可读的 JSON 文件。填入现场地址、口令和运行器类别。现场管理端点使用 HTTPS，并在执行端信任签发证书的 CA。
+
+```json
+{
+  "management_url": "https://rabbit.example:15671",
+  "vhost": "things",
+  "partitions": 4,
+  "retention_days": 3,
+  "installer": {"user": "installer", "password": "<安装口令>"},
+  "gateway": {"user": "things-gateway", "password": "<前置口令>"},
+  "core": {"user": "things-core", "password": "<核心口令>"},
+  "runners": [
+    {"user": "things-runner-calc", "password": "<运行器口令>", "kind": "calc"}
+  ]
+}
+```
+
+```sh
+export THINGS_RABBITMQ_CONFIG_FILE=/run/secrets/things-rabbitmq-install.json
+./platform migrate --store rabbitmq
+./platform migrate --store rabbitmq --check
+```
+
+首次安装创建缺少的资源。已有流的分区数、保留期、绑定或账号授权发生冲突时，命令报告差异并退出。中断后可以重入，补全缺少的分区与绑定。再次执行完整安装返回 `applied=0`。`--check` 只读取定义。运行账号的口令在创建账号时设置。各运行进程单独取得本角色凭据，安装配置仅供维护命令使用。
+
+| 运行方 | 在目标虚拟主机的权限 |
+|---|---|
+| 前置 | 向原始流及其物理分区发布，消费 `things.mqtt.in` |
+| 核心 | 在平台收件、任务、死信和事件资源上声明队列与绑定，发布和消费平台消息 |
+| 运行器 | 领取、确认或退回自身类别的 `things.task.<kind>` 任务 |
+
+调用方依赖 `messaging.Streams`、`TaskQueue` 或 `EventExchange`。装配层用 `rabbitmq.Open` 传入同一虚拟主机的 Stream 端点、AMQP 端点、角色凭据和已安装的分区数。TLS 部署使用 `rabbitmq-stream+tls` 与 `amqps`，通过 `Config.TLS` 提供现场证书配置。内存测试用 `memory.New(分区数)` 装配相同接口。[接口定义](internal/infra/messaging/messaging.go) · [共用契约](internal/infra/rabbitmq/contract_test.go)
+
+- **流的发送。** `Partition` 对设备标识原始 UTF-8 字节计算 FNV-1a 32 位哈希，对安装分区数取余。同一物理分区内，每个稳定的发布者名称同一时刻只有一个写入实例。调用方持久保留递增编号、原始字节及次序。`Append` 等待整批确认，`ErrUnconfirmed` 表示结果未知。重发先补齐原批，再发送更大的编号。RabbitMQ 只记住每个具名发布者在该分区的最高编号，更小的编号会直接得到确认，即使先前曾跳过该条。写入前置使用自己暂存里的序号。官方 Go 客户端的本地差异与升级核对点随源码记录。[客户端版本与适配](third_party/rabbitmq-stream-go-client/ORIGIN.md)
+- **流的消费。** `Subscribe` 的组名在每个分区独立生效，一组保持一个活跃消费者。新组从指定原生位置开始，已有进度的组从最后提交位置之后恢复。原生位置可能因流内部记录而跳号。调用方持久完成处理后调用 `Entry.Commit`，这会确认该位置及之前的记录。换主前取得的旧回调失效，未提交记录可以再次投递。新建组名可独立回放保留期内的数据。关闭订阅和 `Broker` 会释放连接及后台重连。
+- **任务。** 核心调用 `DeclareTask` 建立类别对应的持久仲裁队列、死信队列和绑定。`Enqueue` 支持立即或指定 UTC 时刻后首次投递。`Ack` 完成当前投递，`Retry` 将失败计入预算。允许重试 `N` 次即最多执行 `1+N` 次，重试等待为失败次数乘最小延时，上限为配置的最大延时。预算用尽后可从 `DeadLetters` 读取原任务及原因。执行者在确认前断开，队列会重新派发。调用方按至少一次投递处理业务副作用。
+- **事件。** 核心先通过 `Bind` 按确切事件键绑定订阅者。每个逻辑订阅者有自己的持久仲裁队列，可独立积压和追平。`Publish` 等待代理确认，并检查同次必达派发的退回。`ErrUnroutable` 表示没有匹配队列。`ErrUnconfirmed` 表示派发结果未知。任务和事件携带稳定的消息标识供后续业务去重。事务发件箱和订阅者副作用登记由 M1.7 使用此接口实现。
+
+运行 `./dev test-rabbitmq` 会创建独立凭据、隔离网络和临时持久卷，使用真实节点完成重发、进程接管、路由、权限和节点中断验收，结束后清理本次测试环境。传入发行包路径可直接验证包内的 `platform` 程序。单节点恢复测试输出已确认编号、恢复后的实际流尾、逐条读回结果、接管时间与批量吞吐。[镜像锁](deploy/rabbitmq-image) · [复跑入口](deploy/test-rabbitmq.sh)
 
 ## 从归档断网构建
 

@@ -12,13 +12,14 @@ import (
 	"github.com/WenshuaiDev/things/internal/infra/clickhouse"
 	"github.com/WenshuaiDev/things/internal/infra/postgres"
 	"github.com/WenshuaiDev/things/internal/infra/postgres/migrate"
+	"github.com/WenshuaiDev/things/internal/infra/rabbitmq"
 )
 
 func runMigrate(args []string, stdout, stderr io.Writer, modules []migrate.Module) int {
 	flags := flag.NewFlagSet("platform migrate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	check := flags.Bool("check", false, "read and compare the applied schema versions without writing")
-	store := flags.String("store", "postgres", "database to migrate (postgres or clickhouse)")
+	check := flags.Bool("check", false, "check installed schemas or messaging topology without writing")
+	store := flags.String("store", "postgres", "infrastructure to initialize (postgres, clickhouse or rabbitmq)")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -39,6 +40,8 @@ func runMigrate(args []string, stdout, stderr io.Writer, modules []migrate.Modul
 		if err == nil {
 			err = migrateDatabase(ctx, plan, *check, stdout)
 		}
+	case "rabbitmq":
+		err = migrateRabbitMQ(ctx, *check, stdout)
 	case "clickhouse":
 		err = migrateClickHouse(ctx, *check, stdout)
 	default:
@@ -90,5 +93,21 @@ func migrateDatabase(ctx context.Context, plan *migrate.Plan, check bool, stdout
 		return fmt.Errorf("applied=%d: %w", count, err)
 	}
 	fmt.Fprintf(stdout, "applied=%d, schema matches: %s\n", count, plan.Versions())
+	return nil
+}
+
+func migrateRabbitMQ(ctx context.Context, check bool, stdout io.Writer) error {
+	cfg, err := rabbitmq.ReadInstall(os.Getenv("THINGS_RABBITMQ_CONFIG_FILE"))
+	if err != nil {
+		return err
+	}
+	applied, err := rabbitmq.Install(ctx, cfg, check)
+	if err != nil {
+		return fmt.Errorf("applied=%d: %w", applied, err)
+	}
+	if !check {
+		fmt.Fprintf(stdout, "applied=%d, ", applied)
+	}
+	fmt.Fprintf(stdout, "topology matches: raw=%d, standard=%d, runtime accounts=%d\n", cfg.Partitions, cfg.Partitions, len(cfg.Runners)+2)
 	return nil
 }
