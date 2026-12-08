@@ -25,6 +25,7 @@ mkdir -p "$HOME"
 printf 'Source %s; archive %s; network=none (lo only); new empty module and compiler caches.\n' \
     "$revision" "$THINGS_INPUT_REF"
 
+initial_schema=
 if [[ -n ${THINGS_API_BASE_REF:-} ]]; then
     base=$(git rev-parse --verify "$THINGS_API_BASE_REF^{commit}")
 else
@@ -34,15 +35,18 @@ else
         base=$(git merge-base "$revision" origin/main)
         if [[ $base == "$revision" ]]; then base=$(git rev-parse "$revision^"); fi
     fi
-    # main's history before the first accepted contract has no descriptor.
-    first=fccda3118fef6c772b0e1b85eb51bcf694d0d948
+    # Only destinations at or before T1.1.1 can bootstrap. Pin the descriptor
+    # accepted in fccda31 so a squash checkout needn't retain the feature branch.
+    pre_contract=1ed091c579bf36d41399046b4bece0e6c69dcad0
     if ! git cat-file -e "$base:api/gen/schema.binpb" 2>/dev/null &&
-        git merge-base --is-ancestor "$base" "$first" && git merge-base --is-ancestor "$first" "$revision"; then
-        base=$first
+        git merge-base --is-ancestor "$base" "$pre_contract"; then
+        initial_schema=sha256:cc5d64c8e326786d1d82968d94810f0efdf7b87b89f9a6e350655a78e00891be
     fi
 fi
-git cat-file -e "$base:api/gen/schema.binpb" || { echo "Missing contract baseline $base" >&2; exit 1; }
-export THINGS_API_BASE_REF=$base
+if [[ -z $initial_schema ]]; then
+    git cat-file -e "$base:api/gen/schema.binpb" || { echo "Missing contract baseline $base" >&2; exit 1; }
+fi
+export THINGS_API_BASE_REF=${initial_schema:-$base}
 git clone --quiet --no-local --no-checkout "$source_root" "$work/source"
 cd "$work/source"
 git fetch --quiet --no-tags "$source_root" "$revision" "$base"

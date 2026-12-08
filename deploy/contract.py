@@ -2,6 +2,7 @@
 
 import argparse
 import filecmp
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -53,6 +54,11 @@ def generate(out):
 
 def resolve_baseline(tmp, candidate):
     requested = os.environ.get("THINGS_API_BASE_REF")
+    if requested and requested.startswith("sha256:"):
+        actual = "sha256:" + hashlib.sha256(FIRST_BASELINE.read_bytes()).hexdigest()
+        if requested != actual:
+            raise SystemExit(f"Initial contract digest mismatch: expected {requested}, found {actual}")
+        return FIRST_BASELINE, f"{FIRST_BASELINE} ({actual})"
     ref = requested
     if not ref:
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
