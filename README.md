@@ -72,7 +72,7 @@ export THINGS_POSTGRES_DSN_FILE=/run/secrets/things-postgres-dsn
 
 连接池上限按角色读取 `THINGS_POSTGRES_API_MAX_OPEN`、`THINGS_POSTGRES_PIPELINE_MAX_OPEN`、`THINGS_POSTGRES_WORKER_MAX_OPEN`，初始默认值各为 8，可分别设为正整数。维护命令使用 `THINGS_POSTGRES_MIGRATE_MAX_OPEN`，默认为 1。
 
-**集成验收。** 从仓库根目录运行 `./dev test-postgres`。首次运行会取得固定摘要的构建归档和 PostgreSQL 镜像。测试程序在断网容器编译，在独立 Docker 内网中连接临时数据库。测试用两份模块清单验证真实命令，数据库会报告两个迁移进程之间的等待关系。CI 将本提交的发行归档路径传给同一入口，实测包中的可执行文件。[PostgreSQL 镜像锁](deploy/postgres-image)
+**集成验收。** 从仓库根目录运行 `./dev test-postgres`。首次运行会取得固定摘要的构建归档和 PostgreSQL 镜像。测试程序在断网容器编译，在独立 Docker 内网中连接临时数据库。测试用两份模块清单验证真实命令，数据库会报告两个迁移进程之间的等待关系。CI 将本提交的发行归档路径传给同一入口，实测包中的可执行文件。[PostgreSQL 镜像锁](deploy/postgres-image) · [T1.2.1 验收记录](docs/acceptance/2026-12-08-t1.2.1.md)
 
 ## 从归档断网构建
 
