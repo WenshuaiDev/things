@@ -83,6 +83,15 @@ func sub(t *testing.T, b m.Streams, s m.Shard, group string, start int64) m.Curs
 func checkContract(t *testing.T, b contracts) {
 	t.Helper()
 	ctx := t.Context()
+	t.Run("unconfigured-routing", func(t *testing.T) {
+		msg := m.Message{ID: "unconfigured"}
+		if err := b.Publish(ctx, "unbound", msg); !errors.Is(err, m.ErrUnroutable) {
+			t.Fatalf("unbound event: %v", err)
+		}
+		if err := b.Enqueue(ctx, "undeclared", msg, time.Time{}); !errors.Is(err, m.ErrUnroutable) {
+			t.Fatalf("undeclared task: %v", err)
+		}
+	})
 	t.Run("stream", func(t *testing.T) {
 		device := "device-17"
 		i, err := m.Partition(device, 2)

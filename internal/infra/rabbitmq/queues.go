@@ -129,6 +129,7 @@ func (b *Broker) publish(ctx context.Context, ex, key string, msg m.Message, hea
 		return err
 	}
 	defer ch.Close()
+	closed := ch.NotifyClose(make(chan *amqp.Error, 1))
 	returns := ch.NotifyReturn(make(chan amqp.Return, 1))
 	confirmed := ch.NotifyPublish(make(chan amqp.Confirmation, 1))
 	if err = ch.Confirm(false); err != nil {
@@ -138,19 +139,21 @@ func (b *Broker) publish(ctx context.Context, ex, key string, msg m.Message, hea
 	if err != nil {
 		return fmt.Errorf("%w: %w", m.ErrUnconfirmed, err)
 	}
-	// A dedicated channel has one outstanding publish. The pinned driver's
-	// frame dispatcher deposits basic.return before dispatching its basic.ack.
-	// Inspect the buffered return even when select delivered the confirm first.
+	// The native dispatcher buffers basic.return before it dispatches basic.ack.
+	// Use one outstanding dispatch per channel so both responses identify this message.
 	select {
 	case <-ctx.Done():
 		return fmt.Errorf("%w: %w", m.ErrUnconfirmed, ctx.Err())
 	case ret, ok := <-returns:
-		if ok {
-			return fmt.Errorf("%w: %s (%s/%s)", m.ErrUnroutable, ret.ReplyText, ex, key)
+		if !ok {
+			return publishClose(closed)
 		}
-		return m.ErrUnconfirmed
+		return fmt.Errorf("%w: %s (%s/%s)", m.ErrUnroutable, ret.ReplyText, ex, key)
 	case ack, ok := <-confirmed:
-		if !ok || !ack.Ack {
+		if !ok {
+			return publishClose(closed)
+		}
+		if !ack.Ack {
 			return m.ErrUnconfirmed
 		}
 		select {
@@ -162,6 +165,26 @@ func (b *Broker) publish(ctx context.Context, ex, key string, msg m.Message, hea
 		}
 		return nil
 	}
+}
+
+// An abnormal channel-close notification is buffered before the return and
+// confirm channels close. Distinguish a missing exchange from a lost connection.
+func publishClose(closed <-chan *amqp.Error) error {
+	select {
+	case err := <-closed:
+		if err != nil {
+			switch err.Code {
+			case amqp.NotFound:
+				return fmt.Errorf("%w: %w", m.ErrUnroutable, err)
+			case amqp.AccessRefused:
+				return err
+			default:
+				return fmt.Errorf("%w: %w", m.ErrUnconfirmed, err)
+			}
+		}
+	default:
+	}
+	return m.ErrUnconfirmed
 }
 
 type receiver struct {

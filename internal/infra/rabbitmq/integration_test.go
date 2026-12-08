@@ -82,7 +82,12 @@ func migrateCLI(t *testing.T, ok bool, expect string, args ...string) {
 func TestRabbitTopology(t *testing.T) {
 	cfg := installed(t)
 	migrateCLI(t, false, "missing", "--check")
-	migrateCLI(t, false, "missing", "--check")
+	api := manager{cfg: cfg, http: &http.Client{Timeout: 3 * time.Second}}
+	for _, path := range []string{"exchanges/" + cfg.VHost + "/things.raw", "queues/" + cfg.VHost + "/things.raw-0", "users/" + cfg.Gateway.User} {
+		if err := api.request(bounded(t), "GET", path, nil, nil); !errors.Is(err, missing) {
+			t.Fatalf("empty check touched %s: %v", path, err)
+		}
+	}
 	migrateCLI(t, true, "applied=")
 	migrateCLI(t, true, "topology matches", "--check")
 	b := asRole(t, cfg, cfg.Gateway)
@@ -97,6 +102,11 @@ func TestRabbitTopology(t *testing.T) {
 		t.Fatalf("unexpected record after install: %s", one.Publisher)
 	}
 	must(t, one.Commit(bounded(t)))
+	must(t, core.Close())
+	if _, err := r.Next(bounded(t)); !errors.Is(err, m.ErrClosed) {
+		t.Fatalf("closed broker retained consumer: %v", err)
+	}
+	core = asRole(t, cfg, cfg.Core)
 	wrong := cfg
 	wrong.Partitions++
 	_, err := Install(bounded(t), wrong, true)
@@ -110,7 +120,6 @@ func TestRabbitTopology(t *testing.T) {
 	migrateCLI(t, true, "topology matches", "--check")
 	// Remove one binding in this newly installed test vhost, as if install had
 	// stopped between creating the stream queue and binding its partition.
-	api := manager{cfg: cfg, http: &http.Client{Timeout: 3 * time.Second}}
 	route := "bindings/" + cfg.VHost + "/e/things.raw/q/things.raw-0"
 	var bindings []struct {
 		Key string `json:"properties_key"`
@@ -185,9 +194,7 @@ func TestRabbitPermissions(t *testing.T) {
 	must(t, err)
 	requireDenied(t, exchange(ch, events))
 	_ = ch.Close()
-	if err = runner.Enqueue(ctx, own, m.Message{ID: "forbidden"}, time.Time{}); err == nil {
-		t.Fatal("runner could publish")
-	}
+	requireDenied(t, runner.Enqueue(ctx, own, m.Message{ID: "forbidden"}, time.Time{}))
 	ch, err = core.channel(ctx)
 	must(t, err)
 	requireDenied(t, exchange(ch, "outside-platform"))
