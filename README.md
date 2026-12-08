@@ -16,10 +16,11 @@ cd things
 ./dev version
 ```
 
-已有 Git 的开发者也可以直接运行 `git clone https://github.com/WenshuaiDev/things.git`。核验本机尚未发布的提交时，可以在空目录使用下面的容器内检出方式。将 `ref` 设为待验提交的完整 Git 提交号，随后进入 `things` 执行相同的构建与版本命令。
+检出时需要能访问 GitHub。Docker Desktop 如果需要借用本机的 HTTPS 代理，请在上面命令的 `"$image"` 前加入 `-e https_proxy=http://host.docker.internal:端口`，端口使用本机代理的监听端口。已有 Git 的开发者也可以直接运行 `git clone https://github.com/WenshuaiDev/things.git`。
+
+核验本机尚未发布的提交时，在源仓库根目录执行 `source_repo=$PWD`，再进入用于存放副本的空目录运行下列命令。将 `ref` 设为待验提交的完整提交号，随后进入 `things` 执行相同的构建与版本命令。
 
 ```sh
-source_repo=/Users/hijacker/Work/Develop/lab/things
 ref=HEAD
 IFS= read -r image < "$source_repo/deploy/go-image"
 docker run --rm --user "$(id -u):$(id -g)" \
