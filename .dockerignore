@@ -4,3 +4,6 @@
 !deploy
 !deploy/contract-tools
 !deploy/contract-tools/**
+!third_party
+!third_party/rabbitmq-stream-go-client
+!third_party/rabbitmq-stream-go-client/go.mod

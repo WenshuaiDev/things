@@ -10,6 +10,7 @@ on:
       - 'deploy/go-image'
       - 'go.mod'
       - 'go.sum'
+      - 'third_party/rabbitmq-stream-go-client/go.mod'
 
 permissions:
   contents: read
