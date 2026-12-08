@@ -65,12 +65,22 @@ fi
 grep -F 'Credentials missing for existing' "$scratch/missing.log"
 mv "$scratch/saved-rabbit.json" "$scratch/a/.bin/dev-env/rabbit.json"
 at a env up
-at a env migrate --store rabbitmq --check
 
 at b env reset
 [ "$(sql b "SELECT to_regclass('public.marker') IS NULL")" = t ]
 at b env destroy
 assert_gone "$second"
+
+# Follow the README with the developer's data and all four services still present.
+for store in postgres clickhouse rabbitmq; do at a env migrate --store "$store" --check; done
+[ "$(at a env exec valkey valkey-cli ping)" = PONG ]
+if ! at a test-integration > "$scratch/readme.log" 2>&1; then
+    cat "$scratch/readme.log" >&2
+    exit 1
+fi
+readme_project=$(project_in "$scratch/readme.log" Integration)
+assert_gone "$readme_project"
+printf 'README integration passed and cleaned up %s.\n' "$readme_project"
 
 # Identical fixture names, real node replacement and cleanup on the same Docker daemon.
 at a test-valkey > "$scratch/one.log" 2>&1 & one=$!
