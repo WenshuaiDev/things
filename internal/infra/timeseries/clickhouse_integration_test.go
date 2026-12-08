@@ -186,7 +186,6 @@ func checkLostAcknowledgment(t *testing.T, opts *ch.Options, n node) {
 			released = true
 		}
 	}
-	defer unblock()
 	single.DialContext = func(ctx context.Context, addr string) (net.Conn, error) {
 		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		if err != nil {
@@ -199,6 +198,7 @@ func checkLostAcknowledgment(t *testing.T, opts *ch.Options, n node) {
 		t.Fatal(err)
 	}
 	defer unreliable.Close()
+	defer unblock()
 	b := ts.Batch{ID: "test/lost-reply"}
 	at := time.Date(2025, 4, 1, 0, 0, 0, 0, time.UTC)
 	for i := range 1024 {
@@ -262,7 +262,7 @@ type memoryObservation struct {
 func observeMemory(ctx context.Context, db driver.Conn, initial int64, done <-chan struct{}) <-chan memoryObservation {
 	result := make(chan memoryObservation, 1)
 	go func() {
-		m := memoryObservation{base: initial, peak: initial}
+		m := memoryObservation{base: initial}
 		for {
 			var bytes int64
 			if err := db.QueryRow(ctx, memoryQuery).Scan(&bytes); err != nil {

@@ -51,8 +51,13 @@ func checkExpiredBatch(t *testing.T, nodes []node) {
 	if len(nodes) == 2 {
 		execute(t, nodes[1].conn, "SYSTEM SYNC REPLICA scalar_samples LIGHTWEIGHT")
 	}
+	window := ts.Window{Start: at, End: at.Add(time.Second)}
 	for _, n := range nodes {
-		assertStats(t, n.store, []uuid.UUID{old.PointID}, ts.Window{Start: at, End: at.Add(time.Second)}, ts.Stats{Count: 1, Min: 9, Max: 9, Sum: 9, Mean: 9})
+		rows, err := n.store.ReadPoint(t.Context(), old.PointID, window)
+		if err != nil || len(rows) != 1 || rows[0] != latest {
+			t.Fatalf("expired batch replay: got %v, %v; want %v", rows, err, latest)
+		}
+		assertStats(t, n.store, []uuid.UUID{old.PointID}, window, ts.Stats{Count: 1, Min: 9, Max: 9, Sum: 9, Mean: 9})
 		execute(t, n.conn, "SYSTEM START MERGES scalar_samples")
 	}
 	t.Log("Expired token reinserted its older physical row; FINAL retained one logical value at version 2")
