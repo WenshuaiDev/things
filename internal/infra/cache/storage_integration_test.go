@@ -24,7 +24,7 @@ import (
 
 func openCache(t *testing.T, namespace string) *valkey.Store {
 	t.Helper()
-	s, err := valkey.Open(os.Getenv("THINGS_TEST_VALKEY_URL"), namespace)
+	s, err := valkey.Open(os.Getenv("THINGS_TEST_VALKEY_URL"), os.Getenv("THINGS_TEST_NAMESPACE")+"-"+namespace)
 	must(t, err)
 	t.Cleanup(s.Close)
 	return s

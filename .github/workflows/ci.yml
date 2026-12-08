@@ -45,14 +45,10 @@ jobs:
           ./dev fetch-inputs
       - name: Verify and package without network access
         run: ./dev "$MODE"
-      - name: Exercise packaged PostgreSQL migrations and transaction contracts
-        run: ./dev test-postgres ".bin/dist/platform-${REVISION}-linux-${{ matrix.arch }}.tar.gz"
-      - name: Exercise packaged ClickHouse migrations and scalar storage on both topologies
-        run: ./dev test-clickhouse ".bin/dist/platform-${REVISION}-linux-${{ matrix.arch }}.tar.gz"
-      - name: Exercise packaged RabbitMQ topology, messaging and single-node recovery
-        run: ./dev test-rabbitmq ".bin/dist/platform-${REVISION}-linux-${{ matrix.arch }}.tar.gz"
-      - name: Exercise cache ownership, sealed file registration and recovery after cache loss
-        run: ./dev test-valkey
+      - name: Exercise packaged migrations and all real middleware contracts
+        run: ./dev test-integration ".bin/dist/platform-${REVISION}-linux-${{ matrix.arch }}.tar.gz"
+      - name: Check developer lifecycle and concurrent test isolation from clean checkouts
+        run: sh deploy/test-dev-env.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: platform-${{ env.REVISION }}-linux-${{ matrix.arch }}

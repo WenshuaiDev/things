@@ -6,21 +6,22 @@ cd "$root"
 IFS= read -r image < deploy/go-image
 action=${1-}
 case "$action" in
-    test-valkey)
+    env)
         shift
-        exec sh deploy/test-valkey.sh "$@"
+        case "${1-}" in
+            up|reset|destroy) ;;
+            *) exec sh deploy/env.sh "$@" ;;
+        esac
+        mkdir -p .bin
+        # The kernel releases this checkout's lifecycle lock even if the caller dies.
+        if command -v flock >/dev/null 2>&1; then
+            exec flock .bin/dev-env.lock sh deploy/env.sh "$@"
+        fi
+        exec lockf -k .bin/dev-env.lock sh deploy/env.sh "$@"
         ;;
-    test-postgres)
+    test-integration|test-postgres|test-clickhouse|test-rabbitmq|test-valkey)
         shift
-        exec sh deploy/test-postgres.sh "$@"
-        ;;
-    test-rabbitmq)
-        shift
-        exec sh deploy/test-rabbitmq.sh "$@"
-        ;;
-    test-clickhouse)
-        shift
-        exec sh deploy/test-clickhouse.sh "$@"
+        exec sh deploy/test-integration.sh "${action#test-}" "$@"
         ;;
     fetch-inputs|offline|nightly)
         . ./deploy/offline/image.sh

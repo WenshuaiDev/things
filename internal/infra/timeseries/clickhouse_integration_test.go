@@ -99,7 +99,7 @@ func TestClickHouseAcceptance(t *testing.T) {
 		if err := n.conn.Exec(t.Context(), "CREATE USER migration_probe IDENTIFIED WITH sha256_password BY ?", password); err != nil {
 			t.Fatal(err)
 		}
-		execute(t, n.conn, "GRANT SELECT, CREATE TABLE ON things.* TO migration_probe")
+		execute(t, n.conn, "GRANT SELECT, CREATE TABLE ON * TO migration_probe")
 		execute(t, n.conn, "GRANT SELECT ON system.* TO migration_probe")
 	}
 	t.Run("missing-receipt-permission", func(t *testing.T) {

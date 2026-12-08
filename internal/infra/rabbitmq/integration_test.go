@@ -141,7 +141,7 @@ func TestRabbitTopology(t *testing.T) {
 
 func TestRabbitContract(t *testing.T) {
 	cfg := installed(t)
-	checkContract(t, asRole(t, cfg, cfg.Core))
+	checkContract(t, asRole(t, cfg, cfg.Core), cfg.VHost)
 }
 
 func requireDenied(t *testing.T, err error) {
