@@ -21,7 +21,12 @@ def go_info(binary):
 def modules(info):
     for dependency in info.get("Deps", []):
         module = dependency.get("Replace") or dependency
-        yield component("library", module["Path"], module.get("Version") or "(local)")
+        if dependency.get("Replace") and not module.get("Version"):
+            item = component("library", dependency["Path"], dependency["Version"])
+            item["properties"] = [{"name": "things:source-replacement", "value": module["Path"]}]
+            yield item
+        else:
+            yield component("library", module["Path"], module.get("Version") or "(local)")
 
 
 def build_tools(go_version):

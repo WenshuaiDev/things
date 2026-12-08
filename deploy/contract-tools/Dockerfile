@@ -16,6 +16,7 @@ FROM ${GO_IMAGE} AS modules
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /prepare
 COPY go.mod go.sum ./
+COPY third_party/rabbitmq-stream-go-client/go.mod third_party/rabbitmq-stream-go-client/go.mod
 COPY deploy/contract-tools/generators.txt ./
 RUN set -eu; go mod download all; \
     while read -r generator; do go install "$generator"; done < generators.txt; \
