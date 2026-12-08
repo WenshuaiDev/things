@@ -1,6 +1,6 @@
 # Things 交通基础设施健康监测平台
 
-平台后端由 `cmd/platform` 生成一个可执行文件。`platform version` 打印构建身份，`platform server` 通过 HTTP 和 gRPC 提供同一版本查询。
+平台后端由 `cmd/platform` 生成一个可执行文件。`platform version` 打印构建身份，`platform server` 通过 HTTP 和 gRPC 提供同一版本查询，`platform migrate` 管理 PostgreSQL 业务库结构。
 
 ## 从干净检出构建
 
@@ -41,10 +41,38 @@ docker run --rm --user "$(id -u):$(id -g)" \
 | `./dev check-api` | 在临时目录重新生成，核对入库产物、方法操作类别、上一版契约和 HTTP 绑定 |
 | `./dev interop` | 构建并启动实际服务，核对 CLI、TypeScript HTTP 客户端、Python gRPC 客户端和 OpenAPI 响应 |
 | `./dev test` | 运行所有 Go 包的测试，包括测试模块 |
+| `./dev test-postgres` | 在隔离的 PostgreSQL 18 上实测迁移、并发、事务和时间区间，结束时清理测试环境 |
 | `./dev fmt` | 格式化 Go 源码 |
 | `./dev check` | 检查接口契约、Go 格式、`go vet`、模块分层与公开包引用 |
 | `./dev verify` | 检查、测试、构建，核验静态 ELF、命令行版本和两个客户端的实际响应 |
 | `./dev acceptance` | 在临时克隆中复验当前提交，注入生成物差异、不兼容字段、缺少操作类别、格式、分层及 cgo 反例，并用旧客户端读取扩展后的服务 |
+
+## 初始化与核验业务库
+
+运维先准备一个 PostgreSQL 18 空库，为迁移账号授予在该库创建 schema、管理所属对象的权限。在程序所在主机或容器中，将 PostgreSQL 连接串保存到仅运行账号可读的文件。连接串可使用 PostgreSQL URI 或键值格式，现场连接使用 `sslmode=verify-full` 并指定受信任的根证书。拿到 Linux 程序包后，在解压目录运行以下命令。
+
+```sh
+export THINGS_POSTGRES_DSN_FILE=/run/secrets/things-postgres-dsn
+./platform migrate
+./platform migrate --check
+```
+
+首版发行装配包含 `platform-base=1`，首次执行输出 `applied=1`，再次执行输出 `applied=0`。只读核验成功输出 `schema matches: platform-base=1`。核验账号只需连接数据库、使用 `platform` schema 并读取 `platform.migration_history`。开发环境也可用 `THINGS_POSTGRES_DSN` 直接提供连接串，两种来源择一。
+
+| 现场情况 | 命令行为与处理方式 |
+|---|---|
+| 空库或版本落后 | `--check` 退出 1，报告模块、当前版本、目标版本和缺少的文件。执行 `migrate` 后再次核验 |
+| 两个命令同时执行 | 后到者在同一个数据库的会话锁上等待，取得锁后重新读取历史 |
+| SQL 执行失败或进程中断 | 每份脚本及其历史记录一起提交。命令报告本次已提交数量或由进程退出，修复失败原因后用同一制品重跑 |
+| 摘要、文件名、模块 schema 或版本顺序有差异 | 停止执行，按报出的模块和文件核对制品与数据库。已发布脚本保留原文，修正结构时追加更高版本。数据库超出制品版本时选用匹配的制品 |
+
+**模块开发。** 在模块自己的 `migrations/` 中追加 `数字版本_描述.sql`，同一模块的版本唯一并递增。用 `go:embed` 嵌入，模块声明提供标识、schema 和脚本。程序按依赖顺序传入已装配模块，平台基础居首。每个模块的第一份脚本创建自己的 schema，SQL 使用带 schema 的对象名。执行器负责事务，脚本使用能够在 PostgreSQL 事务内执行的 SQL。清单中的每个模块都参与迁移。可对照[平台基础迁移](internal/kernel/platform/migrations/0001_migration_history.sql)和[模块声明](internal/kernel/platform/migrations.go)。
+
+**业务事务。** 用例通过 `infra.Transactor.WithinTx(ctx, fn)` 传递事务，所有参与的数据访问均用回调收到的上下文调用同一池的 `db.Session(ctx)`。回调成功则提交，返回错误则回滚。GORM 普通写入、原生批量 SQL 和按生效时刻的查询共用这个入口。实体主键使用 PostgreSQL `uuid DEFAULT uuidv7()`，Go 可用 `pgtype.UUID` 读回。JSONB 使用 `json.RawMessage`，时间使用 `time.Time` 对应 `timestamptz`，数据库会话和读回值均为 UTC。区间用两个端点构造 `tstzrange(起点, 终点, '[)')`，开放上界传空值。查历史使用区间包含运算符，按对象排除重叠由数据库约束实施。[真实调用用例](cmd/platform/periods_integration_test.go)
+
+连接池上限按角色读取 `THINGS_POSTGRES_API_MAX_OPEN`、`THINGS_POSTGRES_PIPELINE_MAX_OPEN`、`THINGS_POSTGRES_WORKER_MAX_OPEN`，初始默认值各为 8，可分别设为正整数。维护命令使用 `THINGS_POSTGRES_MIGRATE_MAX_OPEN`，默认为 1。
+
+**集成验收。** 从仓库根目录运行 `./dev test-postgres`。首次运行会取得固定摘要的构建归档和 PostgreSQL 镜像。测试程序在断网容器编译，在独立 Docker 内网中连接临时数据库。测试用两份模块清单验证真实命令，数据库会报告两个迁移进程之间的等待关系。CI 将本提交的发行归档路径传给同一入口，实测包中的可执行文件。[PostgreSQL 镜像锁](deploy/postgres-image)
 
 ## 从归档断网构建
 
@@ -139,6 +167,6 @@ gh run view "$run" --repo "$repo" --log
 | 平台版本 | 根目录 `VERSION` 是单一来源，采用 `主.次.补丁` 和可选预发行标识。构建时写入程序 |
 | Git 提交号 | 来自本次检出的 `HEAD`，构建时写入程序。交付人员可以脱离源码和 Git 查询 |
 | 插件契约版本 | 表示内核与插件接口的兼容性，供清单的 `kernel_api` 声明范围。首份契约发布时单独定版 |
-| 数据库结构版本 | 表示迁移脚本对应的结构状态，由后续迁移清单维护。首个迁移交付时建立基线 |
+| 数据库结构版本 | 由程序内已装配模块的迁移清单确定，首版为 `platform-base=1`。实际进度、脚本名、SHA-256 和执行时间记录在 `platform.migration_history` |
 
 项目的业务设计、技术决策和任务验收依据分别见[系统设计方案](docs/design/00-system-solution.md)、[技术栈与系统架构](docs/design/01-system-architecture.md)、[工程底座计划](docs/plan/p1-foundation.md)。

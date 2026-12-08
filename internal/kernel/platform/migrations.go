@@ -11,5 +11,5 @@ import (
 var files embed.FS
 
 func Migrations() migrate.Module {
-	return migrate.Module{ID: "platform-base", Files: files}
+	return migrate.Module{ID: "platform-base", Schema: "platform", Files: files}
 }

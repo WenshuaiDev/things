@@ -18,8 +18,9 @@ type reader interface {
 }
 
 type entry struct {
-	version      int64
-	name, digest string
+	version              int64
+	name, digest, schema string
+	schemaExists         bool
 }
 
 func history(ctx context.Context, db reader) (map[string][]entry, error) {
@@ -28,8 +29,9 @@ func history(ctx context.Context, db reader) (map[string][]entry, error) {
 	if err := db.QueryRowContext(ctx, "SELECT to_regclass('platform.migration_history') IS NOT NULL").Scan(&exists); err != nil || !exists {
 		return all, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT module_id, version, script_name, sha256
-		FROM platform.migration_history ORDER BY module_id, version`)
+	rows, err := db.QueryContext(ctx, `SELECT h.module_id, h.version, h.script_name, h.sha256,
+		h.schema_name, n.oid IS NOT NULL FROM platform.migration_history h
+		LEFT JOIN pg_catalog.pg_namespace n ON n.nspname::text = h.schema_name ORDER BY h.module_id, h.version`)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +39,7 @@ func history(ctx context.Context, db reader) (map[string][]entry, error) {
 	for rows.Next() {
 		var module string
 		var e entry
-		if err := rows.Scan(&module, &e.version, &e.name, &e.digest); err != nil {
+		if err := rows.Scan(&module, &e.version, &e.name, &e.digest, &e.schema, &e.schemaExists); err != nil {
 			return nil, err
 		}
 		all[module] = append(all[module], e)
@@ -69,6 +71,9 @@ func (p *Plan) inspect(ctx context.Context, db reader) (pending, error) {
 				return pending{}, fmt.Errorf("module %s current=%d expected=%d: unexpected applied version %d (%s), history is not a prefix of the assembly", m.id, current, target, e.version, e.name)
 			}
 			s := m.scripts[i]
+			if !e.schemaExists || e.schema != s.schema {
+				return pending{}, fmt.Errorf("module %s current=%d expected=%d: recorded schema %q present=%t, expected schema %q", m.id, current, target, e.schema, e.schemaExists, s.schema)
+			}
 			if e.name != s.name || e.digest != s.digest {
 				return pending{}, fmt.Errorf("module %s current=%d expected=%d: version %d script mismatch: database %s sha256=%s, embedded %s sha256=%s", m.id, current, target, s.version, e.name, e.digest, s.name, s.digest)
 			}
@@ -131,11 +136,23 @@ func execute(ctx context.Context, conn *sql.Conn, s script) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, s.sql); err != nil {
+	// PostgreSQL parses the whole file inside an atomic PL/pgSQL invocation. Even an
+	// accidental COMMIT in module SQL cannot separate its DDL from the history row.
+	if _, err := tx.ExecContext(ctx, "SELECT pg_catalog.set_config('things.migration_sql', $1, true)", s.sql); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO platform.migration_history
-		(module_id, version, script_name, sha256) VALUES ($1,$2,$3,$4)`, s.module, s.version, s.name, s.digest); err != nil {
+	if _, err := tx.ExecContext(ctx, "DO $$ BEGIN EXECUTE pg_catalog.current_setting('things.migration_sql'); END $$"); err != nil {
+		return err
+	}
+	var recorded int
+	err = tx.QueryRowContext(ctx, `INSERT INTO platform.migration_history
+		(module_id, schema_name, version, script_name, sha256)
+		SELECT $1, $2, $3, $4, $5 WHERE EXISTS (SELECT FROM pg_catalog.pg_namespace WHERE nspname::text = $2)
+		RETURNING 1`, s.module, s.schema, s.version, s.name, s.digest).Scan(&recorded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("expected schema %q was not created", s.schema)
+	}
+	if err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -14,13 +14,14 @@ import (
 
 // A module owns migrations/<version>_<description>.sql in its embedded filesystem.
 type Module struct {
-	ID    string
-	Files fs.FS
+	ID     string
+	Schema string
+	Files  fs.FS
 }
 
 type script struct {
-	module, name, digest, sql string
-	version                   int64
+	module, schema, name, digest, sql string
+	version                           int64
 }
 
 type modulePlan struct {
@@ -41,11 +42,16 @@ func New(modules ...Module) (*Plan, error) {
 	}
 	p := &Plan{}
 	seen := make(map[string]bool)
+	owners := make(map[string]string)
 	for _, module := range modules {
 		if module.ID == "" || module.Files == nil || seen[module.ID] {
 			return nil, fmt.Errorf("missing or duplicate migration module %q", module.ID)
 		}
 		seen[module.ID] = true
+		if owner, exists := owners[module.Schema]; exists || module.Schema == "" {
+			return nil, fmt.Errorf("module %s: missing or duplicate schema %q (owner %q)", module.ID, module.Schema, owner)
+		}
+		owners[module.Schema] = module.ID
 		scripts, err := readScripts(module)
 		if err != nil {
 			return nil, fmt.Errorf("module %s: %w", module.ID, err)
@@ -86,7 +92,10 @@ func readScripts(m Module) ([]script, error) {
 		if strings.TrimSpace(string(body)) == "" {
 			return nil, fmt.Errorf("empty SQL script %s", name)
 		}
-		scripts = append(scripts, script{module: m.ID, version: n, name: name, digest: fmt.Sprintf("%x", sha256.Sum256(body)), sql: string(body)})
+		scripts = append(scripts, script{
+			module: m.ID, schema: m.Schema, version: n, name: name,
+			digest: fmt.Sprintf("%x", sha256.Sum256(body)), sql: string(body),
+		})
 	}
 	sort.Slice(scripts, func(i, j int) bool { return scripts[i].version < scripts[j].version })
 	return scripts, nil

@@ -7,10 +7,11 @@ import (
 
 	"github.com/WenshuaiDev/things/internal/infra/postgres/migrate"
 	"github.com/WenshuaiDev/things/internal/kernel/buildinfo"
+	"github.com/WenshuaiDev/things/internal/kernel/platform"
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, platform.Migrations()))
 }
 
 func run(args []string, stdout, stderr io.Writer, modules ...migrate.Module) int {

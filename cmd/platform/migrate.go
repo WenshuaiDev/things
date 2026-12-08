@@ -11,7 +11,6 @@ import (
 
 	"github.com/WenshuaiDev/things/internal/infra/postgres"
 	"github.com/WenshuaiDev/things/internal/infra/postgres/migrate"
-	"github.com/WenshuaiDev/things/internal/kernel/platform"
 )
 
 func runMigrate(args []string, stdout, stderr io.Writer, modules []migrate.Module) int {
@@ -30,7 +29,7 @@ func runMigrate(args []string, stdout, stderr io.Writer, modules []migrate.Modul
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	plan, err := migrate.New(append([]migrate.Module{platform.Migrations()}, modules...)...)
+	plan, err := migrate.New(modules...)
 	if err == nil {
 		err = migrateDatabase(ctx, plan, *check, stdout)
 	}
