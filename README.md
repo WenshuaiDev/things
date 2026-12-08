@@ -1,6 +1,6 @@
 # Things 交通基础设施健康监测平台
 
-平台后端由 `cmd/platform` 生成一个可执行文件。当前可用命令是 `platform version`，开发者和交付人员可以用它把制品追溯到源码提交。
+平台后端由 `cmd/platform` 生成一个可执行文件。`platform version` 打印构建身份，`platform server` 通过 HTTP 和 gRPC 提供同一版本查询。
 
 ## 从干净检出构建
 
@@ -29,18 +29,80 @@ docker run --rm --user "$(id -u):$(id -g)" \
     sh "$source_repo" "$ref"
 ```
 
-编译、读取 Git 元数据、测试和检查都在官方 Go 1.27.4 镜像中执行。镜像摘要固定在 `deploy/go-image` 中，首次运行由 Docker 取得镜像，也可预先载入。Go 模块路径为 `github.com/WenshuaiDev/things`。首次加入服务接口时沿用架构确定的 Kratos 3。
+编译使用官方 Go 1.27.4 镜像，摘要固定在 `deploy/go-image`。契约命令在同一 Go 镜像上加入固定版本的生成器、Node.js 和 Python 工具。Docker 会缓存工具镜像和 Go 模块，首次取得依赖时需要联网。服务框架为 Kratos 3，Go 模块路径为 `github.com/WenshuaiDev/things`。
 
 构建产物在 `.bin/platform`，目标是构建容器的 Linux 架构。Linux 同架构机器可以直接运行它。macOS 上的 `./dev version` 在容器中运行已构建的文件。输出第一行是 `platform <版本>`，第二行是 `commit <完整 Git 提交号>`。干净检出的提交号应与 `git rev-parse HEAD` 一致。已暂存、未暂存或未跟踪的源码改动会让提交号带上 `-dirty`。
 
 | 命令 | 用途 |
 |---|---|
 | `./dev build` | 以 `CGO_ENABLED=0` 构建平台 |
+| `./dev serve` | 运行上一次构建的程序，在本机回环地址提供 HTTP 8000、gRPC 9000 |
+| `./dev generate` | 从 `api/proto` 重新生成 `api/gen` 中的全部产物 |
+| `./dev check-api` | 在临时目录重新生成，核对入库产物、方法操作类别、上一版契约和 HTTP 绑定 |
+| `./dev interop` | 构建并启动实际服务，核对 CLI、TypeScript HTTP 客户端、Python gRPC 客户端和 OpenAPI 响应 |
 | `./dev test` | 运行所有 Go 包的测试，包括测试模块 |
 | `./dev fmt` | 格式化 Go 源码 |
-| `./dev check` | 检查格式、运行 `go vet`、检查模块分层与公开包引用 |
-| `./dev verify` | 检查、测试、构建，核验 ELF 没有动态解释器和共享库依赖，并在源码目录外执行版本命令核对输出 |
-| `./dev acceptance` | 在容器内重新克隆当前提交，核验完整提交号，分别引入格式错误、越层引用、只能由 cgo 编译的依赖，再恢复源码并复验。结果写到终端，临时克隆随命令清理 |
+| `./dev check` | 检查接口契约、Go 格式、`go vet`、模块分层与公开包引用 |
+| `./dev verify` | 检查、测试、构建，核验静态 ELF、命令行版本和两个客户端的实际响应 |
+| `./dev acceptance` | 在临时克隆中复验当前提交，注入生成物差异、不兼容字段、缺少操作类别、格式、分层及 cgo 反例，并用旧客户端读取扩展后的服务 |
+
+## 从归档断网构建
+
+在可联网的 Docker 主机上准备一份完整 Git 检出和目标架构的依赖归档。每个提交通过 [images.lock](deploy/offline/images.lock) 固定 Linux/amd64 和 Linux/arm64 各自的 OCI 清单及镜像配置摘要。默认选择 Docker 服务端的架构。为另一台机器备料时可指定 `THINGS_PLATFORM=linux/amd64` 或 `linux/arm64`。
+
+```sh
+./dev fetch-inputs /path/to/inputs.tar
+```
+
+将归档与干净的源码检出移到同架构的断网主机，在仓库根目录运行下面的命令。检出需要带待构建提交、接收分支的 Git 历史和 `origin/main` 引用。也可以用 `THINGS_API_BASE_REF` 明确指定含契约描述的已验收提交。
+
+```sh
+./dev offline /path/to/inputs.tar
+```
+
+同机复跑只需 `./dev offline`。容器固定使用本地镜像 ID，禁止拉取镜像，只有回环网络。源码以只读方式挂载，Go 模块、编译缓存、契约工具安装目录均从空目录开始。程序包写入 `.bin/dist/platform-<完整提交号>-linux-<架构>.tar.gz`。普通的 `./dev build` 也会在可执行文件旁生成 `.bin/sbom.cdx.json`。
+
+归档包含 Go 基础镜像、Node 与 Python 工具所需文件、Go 模块代理目录、pnpm 离线包库和校验过的 Python wheels。更新依赖时，修改 [工具锁定文件](deploy/contract-tools/) 或 `go.mod`、`go.sum`。维护者为该提交推送 `build-inputs-*` 标签或手动运行 [输入归档工作流](.github/workflows/build-inputs.yml)。从两个成功任务的摘要取回各自的锁定行，核对后更新 `images.lock` 并复跑同一条断网构建。新归档按摘要保存，已有提交继续引用原归档。
+
+## 按提交号取回程序
+
+每次推送和 PR 更新都会运行 [平台 CI](.github/workflows/ci.yml)。先重新生成并比较接口产物，再检查、测试、运行三端联调，从全新的缓存重新编译，验证静态链接、分层和契约兼容性。两个目标架构通过后，各有一台同架构的独立执行机用只读权限下载产物、核验摘要并运行程序。每夜流水线还会运行已实现的反例和旧客户端联调。G12 的离线安装冒烟在 M1.8 接入，G13 的性能基线在 M2.6 接入。
+
+在装有 GitHub CLI 的 Linux 机器上，使用有仓库读取权限的账号登录，设置实际提交号和架构后执行下列命令。也可在仓库 Actions 页打开该提交的成功运行，下载同名制品并查看日志。
+
+```sh
+commit='替换为完整提交号'
+arch=amd64
+repo=WenshuaiDev/things
+run=$(gh api --method GET "repos/$repo/actions/runs" -f head_sha="$commit" -f status=success \
+    --jq '[.workflow_runs[] | select(.name == "Platform CI")][0].id // empty')
+test -n "$run"
+name="platform-$commit-linux-$arch"
+gh run download "$run" --repo "$repo" --name "$name" --dir "$name"
+cd "$name"
+tar xzf "$name.tar.gz"
+sha256sum -c SHA256SUMS
+./platform version
+gh run view "$run" --repo "$repo" --log
+```
+
+`build.txt` 记录提交、目标平台、输入镜像摘要、契约比较提交和运行日志地址。`sbom.cdx.json` 是 CycloneDX 1.6 物料清单，包含可执行文件摘要、实际链接的 Go 模块和参与离线构建的工具。
+
+## 开发和联调接口
+
+接口按职责和主版本分包。首个服务定义在 [version.proto](api/proto/things/platform/v1/version.proto)，使用 `things.platform.v1.VersionService/GetVersion`。HTTP 映射为 `GET /api/ui/v1/platform/version`，响应中的 `version`、`commit` 分别来自同一二进制的构建版本和完整提交号。方法使用 [operation.proto](api/proto/things/contract/v1/operation.proto) 中的只读类别。新增 RPC 必须显式选用七种有效类别之一。
+
+修改 proto 后运行以下命令，将更新的 `api/gen` 连同源定义提交。Go 服务绑定、TypeScript 类型与客户端、Python 消息与客户端、OpenAPI 和二进制契约描述分别保存在 `api/gen` 下。HTTP 的 JSON 字段遵循 protobuf JSON 命名。
+
+```sh
+./dev generate
+./dev check-api
+./dev interop
+```
+
+联调使用[前端示例](web/examples/version.mts)和[运行器示例](runner/examples/version.py)。手动查看时先运行 `./dev build`、`./dev serve`，再从另一终端执行 `curl http://127.0.0.1:8000/api/ui/v1/platform/version`。直接运行二进制时可用 `platform server --http-addr 地址 --grpc-addr 地址` 指定监听地址。
+
+本地 `./dev check-api` 默认从与 `origin/main` 的共同祖先读取已提交的描述，干净主干提交也会和其父提交比较。历史里取不到描述时，本地命令使用 `api/baseline/v1.binpb`。断网 CI 使用 PR 目标提交或本次推送前的主干提交。首次向 T1.1.1 主干引入接口时，CI 按已验收首版的 SHA-256 核验入库基线，即使合并时压缩了功能分支历史也可复验。后续提交必须能从目标历史读取描述。常规生成命令只更新 `api/gen`。可用 `THINGS_API_BASE_REF=<已验收提交> ./dev check-api` 明确指定比较对象。
 
 ## 工程目录
 

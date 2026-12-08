@@ -4,9 +4,44 @@ set -eu
 root=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 cd "$root"
 IFS= read -r image < deploy/go-image
-set -- "$image" bash deploy/dev.sh "$@"
+action=${1-}
+case "$action" in
+    fetch-inputs|offline|nightly)
+        . ./deploy/offline/image.sh
+        select_inputs
+        if [ "$#" -gt 2 ]; then echo "usage: ./dev $action [inputs.tar]" >&2; exit 2; fi
+        if [ "$action" = fetch-inputs ]; then fetch_inputs "${2-}"; exit; fi
+        if [ "$#" = 2 ]; then
+            loaded=$(docker image load -i "$2")
+            printf '%s\n' "$loaded"
+            if ! printf '%s\n' "$loaded" | grep -Fxq "Loaded image: $local_tag"; then
+                echo "Input archive $2 did not load the expected image $local_tag" >&2
+                exit 1
+            fi
+        fi
+        verify_inputs
+        mkdir -p .bin/dist
+        set -- --network none --pull never --platform "$platform" \
+            -v "$root:$root:ro" -v "$root/.bin/dist:/out" \
+            -e "THINGS_INPUT_REF=$ref" -e THINGS_CI_BASE -e THINGS_API_BASE_REF \
+            -e GITHUB_SERVER_URL -e GITHUB_REPOSITORY -e GITHUB_RUN_ID \
+            "$image" bash deploy/offline/run.sh "$action"
+        ;;
+    *)
+        case "$action" in
+            generate|check-api|interop|check|verify|acceptance)
+                image=$(docker build -q --build-arg "GO_IMAGE=$image" --target tools -f deploy/contract-tools/Dockerfile .)
+                ;;
+        esac
+        set -- -v "$root:$root" -v "things-go-1.27-$(id -u):/go" \
+            -e GOCACHE=/go/build-cache -e THINGS_API_BASE_REF "$image" bash deploy/dev.sh "$@"
+        if [ "$action" = serve ]; then
+            set -- -p 127.0.0.1:8000:8000 -p 127.0.0.1:9000:9000 "$@"
+        fi
+        ;;
+esac
 
-# Linked worktrees keep their Git metadata outside the source directory.
+# A linked worktree keeps its Git objects outside the source directory.
 if [ -f .git ]; then
     IFS= read -r pointer < .git
     git_dir=$(cd "${pointer#gitdir: }" && pwd -P)
@@ -20,9 +55,5 @@ if [ -f .git ]; then
     fi
 fi
 
-uid=$(id -u)
-exec docker run --rm --user "$uid:$(id -g)" \
-    -v "$root:$root" -w "$root" \
-    -v "things-go-1.27-$uid:/go" -e GOCACHE=/go/build-cache \
-    -e CGO_ENABLED=0 -e GOTOOLCHAIN=local -e GIT_OPTIONAL_LOCKS=0 \
-    "$@"
+exec docker run --rm --user "$(id -u):$(id -g)" -w "$root" \
+    -e CGO_ENABLED=0 -e GOTOOLCHAIN=local -e GIT_OPTIONAL_LOCKS=0 "$@"

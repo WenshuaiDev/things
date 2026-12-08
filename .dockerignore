@@ -1,0 +1,6 @@
+**
+!go.mod
+!go.sum
+!deploy
+!deploy/contract-tools
+!deploy/contract-tools/**

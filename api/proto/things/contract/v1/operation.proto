@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package things.contract.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/WenshuaiDev/things/api/gen/go/things/contract/v1;contractv1";
+
+// OperationCategory identifies the operation for the platform's license policy.
+enum OperationCategory {
+  OPERATION_CATEGORY_UNSPECIFIED = 0;
+  OPERATION_CATEGORY_SESSION = 1;
+  OPERATION_CATEGORY_READ_ONLY = 2;
+  OPERATION_CATEGORY_DATA_PIPELINE = 3;
+  OPERATION_CATEGORY_BASIC_ALARM = 4;
+  OPERATION_CATEGORY_SYSTEM_MAINTENANCE = 5;
+  OPERATION_CATEGORY_CONFIGURATION_CHANGE = 6;
+  OPERATION_CATEGORY_OPTIONAL_MODULE = 7;
+}
+
+extend google.protobuf.MethodOptions {
+  OperationCategory operation_category = 51001;
+}

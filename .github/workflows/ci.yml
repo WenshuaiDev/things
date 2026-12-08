@@ -1,0 +1,102 @@
+name: Platform CI
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      nightly:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+  actions: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+      THINGS_CI_BASE: ${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
+      MODE: ${{ inputs.nightly && 'nightly' || 'offline' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REVISION }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stage the pinned archive
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ./dev fetch-inputs
+      - name: Verify and package without network access
+        run: ./dev "$MODE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-${{ env.REVISION }}-linux-${{ matrix.arch }}
+          path: .bin/dist/platform-${{ env.REVISION }}-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 0
+
+  retrieve:
+    name: Retrieve by commit (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      actions: read
+    env:
+      ARCH: ${{ matrix.arch }}
+      REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download and verify the published executable without a checkout
+        run: |
+          artifact="platform-$REVISION-linux-$ARCH"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir received
+          cd received
+          tar xzf "$artifact.tar.gz"
+          sha256sum -c SHA256SUMS
+          version=$(jq -er '.metadata.component.version' sbom.cdx.json)
+          expected=$(printf 'platform %s\ncommit %s' "$version" "$REVISION")
+          test "$(./platform version)" = "$expected"
+          test "$(jq -er '.metadata.component.hashes[] | select(.alg=="SHA-256").content' sbom.cdx.json)" = "$(sha256sum platform | cut -d' ' -f1)"
+          grep -Fx "commit=$REVISION" build.txt
+          grep -Fx "platform=linux/$ARCH" build.txt
+          grep -Fx "log=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" build.txt
+          ./platform version
+
+  gate:
+    name: Offline CI gate
+    if: always()
+    needs: [build, retrieve]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Require both builds and independent retrieval
+        env:
+          BUILD: ${{ needs.build.result }}
+          RETRIEVE: ${{ needs.retrieve.result }}
+        run: test "$BUILD" = success && test "$RETRIEVE" = success

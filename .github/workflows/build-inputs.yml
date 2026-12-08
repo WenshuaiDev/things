@@ -1,0 +1,48 @@
+name: Publish offline build inputs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['build-inputs-*']
+    paths:
+      - '.github/workflows/build-inputs.yml'
+      - 'deploy/contract-tools/**'
+      - 'deploy/go-image'
+      - 'go.mod'
+      - 'go.sum'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Archive and publish locked inputs
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}-build-inputs"
+          tag="$registry:$GITHUB_SHA-$ARCH"
+          docker build --platform "linux/$ARCH" --provenance=false --target inputs \
+            --build-arg "GO_IMAGE=$(cat deploy/go-image)" \
+            -f deploy/contract-tools/Dockerfile -t "$tag" .
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$tag"
+          ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
+          config=$(docker buildx imagetools inspect --raw "$ref" | jq -er '.config.digest')
+          echo "LOCK linux/$ARCH $ref $config"
+          echo "linux/$ARCH $ref $config" >> "$GITHUB_STEP_SUMMARY"

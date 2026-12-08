@@ -22,7 +22,8 @@ build() {
     go build -mod=readonly -buildvcs=false -trimpath \
         -ldflags="-X $pkg.version=$version -X $pkg.commit=$revision" \
         -o "$binary" ./cmd/platform
-    printf 'Built .bin/platform (%s, %s)\n' "$version" "$revision"
+    python3 deploy/offline/sbom.py "$binary" "$version" "$revision" .bin/sbom.cdx.json
+    printf 'Built .bin/platform and its SBOM (%s, %s)\n' "$version" "$revision"
 }
 
 format_go() {
@@ -32,7 +33,7 @@ format_go() {
         done | xargs -0 -r gofmt "$1"
 }
 
-check() {
+check_code() {
     local unformatted
     unformatted=$(format_go -l)
     if [[ -n "$unformatted" ]]; then
@@ -40,8 +41,17 @@ check() {
         return 1
     fi
     go vet ./...
+}
+
+check_layers() {
     go list -f '{{range .Imports}}{{$.ImportPath}} {{.}}{{"\n"}}{{end}}' ./... |
         awk -v prefix="$module/internal/" -f deploy/check-layers.awk
+}
+
+check() {
+    python3 deploy/contract.py check
+    check_code
+    check_layers
 }
 
 verify_binary() {
@@ -63,8 +73,32 @@ verify_binary() {
 
 if [[ $# -eq 1 ]]; then
     case "$1" in
+        ci)
+            : "${THINGS_INPUT_REF:?Run ./dev offline with the pinned input image}"
+            echo '[1/7] Regenerate API products and check them against the receiving contract'
+            python3 deploy/contract.py check
+            echo '[2/7] Check Go formatting and vet'
+            check_code
+            echo '[3/7] Run unit tests'
+            go test -count=1 ./...
+            echo '[4/7] Test TypeScript HTTP, Python gRPC, CLI and OpenAPI together'
+            build
+            python3 deploy/interop.py
+            previous=$(sha256sum "$binary")
+            echo '[5/7] Rebuild offline from empty Go module and compiler caches'
+            export GOCACHE="$(mktemp -d)" GOMODCACHE="$(mktemp -d)"
+            build
+            printf '%s\n' "$previous" | sha256sum -c -
+            echo '[6/7] Check module boundaries, static ELF and commit identity'
+            check_layers
+            verify_binary
+            exit ;;
         build)   build; exit ;;
         version) cd /; exec "$binary" version ;;
+        serve)   exec "$binary" server --http-addr 0.0.0.0:8000 --grpc-addr 0.0.0.0:9000 ;;
+        generate) exec python3 deploy/contract.py generate ;;
+        check-api) exec python3 deploy/contract.py check ;;
+        interop) build; exec python3 deploy/interop.py ;;
         test)    exec go test ./... ;;
         check)   check; exit ;;
         fmt)     format_go -w; exit ;;
@@ -74,9 +108,10 @@ if [[ $# -eq 1 ]]; then
             go test ./...
             build
             verify_binary
+            python3 deploy/interop.py
             exit
             ;;
     esac
 fi
-echo 'usage: ./dev {build|version|test|check|fmt|verify|acceptance}' >&2
+echo 'usage: ./dev {build|version|serve|generate|check-api|interop|test|check|fmt|verify|acceptance}' >&2
 exit 2

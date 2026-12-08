@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package things.platform.v1;
+
+import "google/api/annotations.proto";
+import "things/contract/v1/operation.proto";
+
+option go_package = "github.com/WenshuaiDev/things/api/gen/go/things/platform/v1;platformv1";
+
+service VersionService {
+  // GetVersion returns the build identity of the running platform binary.
+  rpc GetVersion(GetVersionRequest) returns (GetVersionResponse) {
+    option (google.api.http) = { get: "/api/ui/v1/platform/version" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
+message GetVersionRequest {}
+
+message GetVersionResponse {
+  // Platform release identifier from VERSION, embedded at build time.
+  string version = 1;
+  // Full Git revision, with the -dirty suffix for a modified checkout.
+  string commit = 2;
+}
