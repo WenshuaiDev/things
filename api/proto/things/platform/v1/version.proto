@@ -19,7 +19,7 @@ message GetVersionRequest {}
 
 message GetVersionResponse {
   // Platform release identifier from VERSION, embedded at build time.
-  int32 version = 1;
+  string version = 1;
   // Full Git revision, with the -dirty suffix for a modified checkout.
   string commit = 2;
 }
