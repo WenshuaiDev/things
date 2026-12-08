@@ -33,6 +33,7 @@ format_go() {
 }
 
 check() {
+    python3 deploy/contract.py check
     local unformatted
     unformatted=$(format_go -l)
     if [[ -n "$unformatted" ]]; then
@@ -65,6 +66,10 @@ if [[ $# -eq 1 ]]; then
     case "$1" in
         build)   build; exit ;;
         version) cd /; exec "$binary" version ;;
+        serve)   exec "$binary" server --http-addr 0.0.0.0:8000 --grpc-addr 0.0.0.0:9000 ;;
+        generate) exec python3 deploy/contract.py generate ;;
+        check-api) exec python3 deploy/contract.py check ;;
+        interop) build; exec python3 deploy/interop.py ;;
         test)    exec go test ./... ;;
         check)   check; exit ;;
         fmt)     format_go -w; exit ;;
@@ -74,9 +79,10 @@ if [[ $# -eq 1 ]]; then
             go test ./...
             build
             verify_binary
+            python3 deploy/interop.py
             exit
             ;;
     esac
 fi
-echo 'usage: ./dev {build|version|test|check|fmt|verify|acceptance}' >&2
+echo 'usage: ./dev {build|version|serve|generate|check-api|interop|test|check|fmt|verify|acceptance}' >&2
 exit 2

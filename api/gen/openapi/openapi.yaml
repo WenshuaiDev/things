@@ -1,0 +1,34 @@
+# Generated with protoc-gen-openapi
+# https://github.com/google/gnostic/tree/master/cmd/protoc-gen-openapi
+
+openapi: 3.0.3
+info:
+    title: Things API
+    version: 1.0.0
+paths:
+    /api/ui/v1/platform/version:
+        get:
+            tags:
+                - VersionService
+            description: GetVersion returns the build identity of the running platform binary.
+            operationId: VersionService_GetVersion
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/things.platform.v1.GetVersionResponse'
+components:
+    schemas:
+        things.platform.v1.GetVersionResponse:
+            type: object
+            properties:
+                version:
+                    type: string
+                    description: Platform release identifier from VERSION, embedded at build time.
+                commit:
+                    type: string
+                    description: Full Git revision, with the -dirty suffix for a modified checkout.
+tags:
+    - name: VersionService

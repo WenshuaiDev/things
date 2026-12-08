@@ -23,6 +23,8 @@ expect_failure() {
     if bash deploy/dev.sh "$command" >"$scratch/result" 2>&1; then
         echo "Expected $command to fail for $diagnostic." >&2
         exit 1
+    else
+        printf 'Expected rejection by %s (exit %s):\n' "$command" "$?"
     fi
     cat "$scratch/result"
     grep -Fq -- "$diagnostic" "$scratch/result"
@@ -47,5 +49,47 @@ expect_failure build 'build constraints exclude all Go files'
 rm cmd/platform/cgo_probe.go internal/cgoprobe/probe.go
 rmdir internal/cgoprobe
 
+# Exercise the public generation and check commands against the clean commit.
+bash deploy/dev.sh generate
+if [[ -n $(git status --porcelain --untracked-files=all -- api/gen) ]]; then
+    echo "Regeneration changed the committed output." >&2
+    exit 1
+fi
+proto=api/proto/things/platform/v1/version.proto
+client=api/gen/typescript/things/platform/v1/index.ts
+printf '\n// generated file drift probe\n' >>"$client"
+expect_failure check-api "$client"
+git restore -- "$client"
+
+export THINGS_API_BASE_REF="$revision"
+sed -i 's/string version = 1;/int32 version = 1;/' "$proto"
+expect_failure check-api 'changed type from "string" to "int32"'
+git restore -- "$proto"
+sed -i '/option (things.contract.v1.operation_category)/d' "$proto"
+expect_failure check-api 'things.platform.v1.VersionService.GetVersion: missing or invalid operation_category'
+git restore -- "$proto"
+sed -i 's|/v1/platform/version|/v1/platform/revision|' "$proto"
+expect_failure check-api 'changed method option google.api.http'
+git restore -- "$proto"
+sed -i 's/OPERATION_CATEGORY_READ_ONLY/OPERATION_CATEGORY_CONFIGURATION_CHANGE/' "$proto"
+expect_failure check-api 'changed method option things.contract.v1.operation_category'
+git restore -- "$proto"
+bash deploy/dev.sh check-api
+
+# Keep the original clients, then build and call a service that sets a new field.
+old="$scratch/old-clients"
+mkdir "$old"
+git archive HEAD api/gen/python api/gen/typescript runner/examples web/examples | tar -x -C "$old"
+service=internal/kernel/platform/service/version.go
+sed -i '/string commit = 2;/a\  optional string acceptance_note = 50000;' "$proto"
+sed -i '/info := buildinfo.Current()/a\	note := "compatibility-probe"' "$service"
+sed -i '/Commit: *info.Commit,/a\		AcceptanceNote: &note,' "$service"
+bash deploy/dev.sh generate
+bash deploy/dev.sh check-api
+bash deploy/dev.sh build
+python3 deploy/interop.py --clients "$old" --expect-extra '{"acceptanceNote":"compatibility-probe"}'
+git restore -- "$proto" "$service" api/gen
+
+unset THINGS_API_BASE_REF
 bash deploy/dev.sh verify
 printf 'Clean checkout and negative checks passed for %s.\n' "$revision"

@@ -1,0 +1,9 @@
+{
+  "name": "things-contract-tools",
+  "private": true,
+  "dependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@types/node": "26.6.11",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,6 +1,6 @@
 # Things 交通基础设施健康监测平台
 
-平台后端由 `cmd/platform` 生成一个可执行文件。当前可用命令是 `platform version`，开发者和交付人员可以用它把制品追溯到源码提交。
+平台后端由 `cmd/platform` 生成一个可执行文件。`platform version` 打印构建身份，`platform server` 通过 HTTP 和 gRPC 提供同一版本查询。
 
 ## 从干净检出构建
 
@@ -29,18 +29,38 @@ docker run --rm --user "$(id -u):$(id -g)" \
     sh "$source_repo" "$ref"
 ```
 
-编译、读取 Git 元数据、测试和检查都在官方 Go 1.27.4 镜像中执行。镜像摘要固定在 `deploy/go-image` 中，首次运行由 Docker 取得镜像，也可预先载入。Go 模块路径为 `github.com/WenshuaiDev/things`。首次加入服务接口时沿用架构确定的 Kratos 3。
+编译使用官方 Go 1.27.4 镜像，摘要固定在 `deploy/go-image`。契约命令在同一 Go 镜像上加入固定版本的生成器、Node.js 和 Python 工具。Docker 会缓存工具镜像和 Go 模块，首次取得依赖时需要联网。服务框架为 Kratos 3，Go 模块路径为 `github.com/WenshuaiDev/things`。
 
 构建产物在 `.bin/platform`，目标是构建容器的 Linux 架构。Linux 同架构机器可以直接运行它。macOS 上的 `./dev version` 在容器中运行已构建的文件。输出第一行是 `platform <版本>`，第二行是 `commit <完整 Git 提交号>`。干净检出的提交号应与 `git rev-parse HEAD` 一致。已暂存、未暂存或未跟踪的源码改动会让提交号带上 `-dirty`。
 
 | 命令 | 用途 |
 |---|---|
 | `./dev build` | 以 `CGO_ENABLED=0` 构建平台 |
+| `./dev serve` | 运行上一次构建的程序，在本机回环地址提供 HTTP 8000、gRPC 9000 |
+| `./dev generate` | 从 `api/proto` 重新生成 `api/gen` 中的全部产物 |
+| `./dev check-api` | 在临时目录重新生成，核对入库产物、方法操作类别、上一版契约和 HTTP 绑定 |
+| `./dev interop` | 构建并启动实际服务，核对 CLI、TypeScript HTTP 客户端、Python gRPC 客户端和 OpenAPI 响应 |
 | `./dev test` | 运行所有 Go 包的测试，包括测试模块 |
 | `./dev fmt` | 格式化 Go 源码 |
-| `./dev check` | 检查格式、运行 `go vet`、检查模块分层与公开包引用 |
-| `./dev verify` | 检查、测试、构建，核验 ELF 没有动态解释器和共享库依赖，并在源码目录外执行版本命令核对输出 |
-| `./dev acceptance` | 在容器内重新克隆当前提交，核验完整提交号，分别引入格式错误、越层引用、只能由 cgo 编译的依赖，再恢复源码并复验。结果写到终端，临时克隆随命令清理 |
+| `./dev check` | 检查接口契约、Go 格式、`go vet`、模块分层与公开包引用 |
+| `./dev verify` | 检查、测试、构建，核验静态 ELF、命令行版本和两个客户端的实际响应 |
+| `./dev acceptance` | 在临时克隆中复验当前提交，注入生成物差异、不兼容字段、缺少操作类别、格式、分层及 cgo 反例，并用旧客户端读取扩展后的服务 |
+
+## 开发和联调接口
+
+接口按职责和主版本分包。首个服务定义在 [version.proto](api/proto/things/platform/v1/version.proto)，使用 `things.platform.v1.VersionService/GetVersion`。HTTP 映射为 `GET /api/ui/v1/platform/version`，响应中的 `version`、`commit` 分别来自同一二进制的构建版本和完整提交号。方法使用 [operation.proto](api/proto/things/contract/v1/operation.proto) 中的只读类别。新增 RPC 必须显式选用七种有效类别之一。
+
+修改 proto 后运行以下命令，将更新的 `api/gen` 连同源定义提交。Go 服务绑定、TypeScript 类型与客户端、Python 消息与客户端、OpenAPI 和二进制契约描述分别保存在 `api/gen` 下。HTTP 的 JSON 字段遵循 protobuf JSON 命名。
+
+```sh
+./dev generate
+./dev check-api
+./dev interop
+```
+
+联调使用[前端示例](web/examples/version.mts)和[运行器示例](runner/examples/version.py)。手动查看时先运行 `./dev build`、`./dev serve`，再从另一终端执行 `curl http://127.0.0.1:8000/api/ui/v1/platform/version`。直接运行二进制时可用 `platform server --http-addr 地址 --grpc-addr 地址` 指定监听地址。
+
+兼容性检查从与 `origin/main` 的共同祖先读取已提交的描述，干净主干提交也会和其父提交比较。首次引入接口或历史不可用时使用入库的首版基线 `api/baseline/v1.binpb`。常规生成命令只更新 `api/gen`。发布或 CI 可用 `THINGS_API_BASE_REF=<已验收提交> ./dev check-api` 明确指定比较对象，指定的提交必须含有契约描述。
 
 ## 工程目录
 

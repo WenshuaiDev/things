@@ -1,0 +1,6 @@
+googleapis-common-protos==1.76.0
+grpcio==1.86.0
+grpcio-tools==1.86.0
+protobuf==7.36.2
+PyYAML==6.0.4
+typing-extensions==4.16.0

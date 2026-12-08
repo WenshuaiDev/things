@@ -4,7 +4,16 @@ set -eu
 root=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 cd "$root"
 IFS= read -r image < deploy/go-image
+action=${1-}
+case "$action" in
+    generate|check-api|interop|check|verify|acceptance)
+        image=$(docker build -q --build-arg "GO_IMAGE=$image" deploy/contract-tools)
+        ;;
+esac
 set -- "$image" bash deploy/dev.sh "$@"
+if [ "$action" = serve ]; then
+    set -- -p 127.0.0.1:8000:8000 -p 127.0.0.1:9000:9000 "$@"
+fi
 
 # Linked worktrees keep their Git metadata outside the source directory.
 if [ -f .git ]; then
@@ -24,5 +33,6 @@ uid=$(id -u)
 exec docker run --rm --user "$uid:$(id -g)" \
     -v "$root:$root" -w "$root" \
     -v "things-go-1.27-$uid:/go" -e GOCACHE=/go/build-cache \
+    -e THINGS_API_BASE_REF \
     -e CGO_ENABLED=0 -e GOTOOLCHAIN=local -e GIT_OPTIONAL_LOCKS=0 \
     "$@"
