@@ -159,7 +159,7 @@ export THINGS_RABBITMQ_CONFIG_FILE=/run/secrets/things-rabbitmq-install.json
 
 运行 `filestore.Candidates` 时传入所属前缀、宽限期截止时刻和权威状态查询。查询确认该次尝试已放弃且没有有效引用时才返回放弃时刻。在写、有引用、待补登记或提交结果不明时返回零值。封存和放弃均早于截止时刻的对象才进入候选，早于本次封存的旧放弃记录失效。查询失败时整次扫描返回错误。T1.7.3 的调度器负责取得清理权、复核引用和执行删除。
 
-本地目录及内存替身的 G9 共用用例和写进程中断用例运行 `./dev test`。真实缓存、数据库登记及缓存重建运行 `./dev test-valkey`。后者在隔离内网启动固定镜像，断网编译测试程序，用真实引用重读原件，最后销毁测试环境。[共用文件用例](internal/infra/filestore/store_test.go) · [缓存与持久引用联验](internal/infra/cache/storage_integration_test.go)
+本地目录及内存替身的 G9 共用用例和写进程中断用例运行 `./dev test`。真实缓存、数据库登记及缓存重建运行 `./dev test-valkey`。后者在隔离内网启动固定镜像，断网编译测试程序，用真实引用重读原件，最后销毁测试环境。[共用文件用例](internal/infra/filestore/store_test.go) · [缓存与持久引用联验](internal/infra/cache/storage_integration_test.go) · [T1.2.4 验收记录](docs/acceptance/2026-12-08-t1.2.4.md)
 
 ## 从归档断网构建
 
