@@ -55,7 +55,8 @@ docker run --rm --user "$(id -u):$(id -g)" \
 | `./dev test-rabbitmq` | 在隔离的 RabbitMQ 4.4 单节点复验流重发和进程接管、仲裁队列延时与死信、事件隔离和节点恢复 |
 | `./dev test-valkey` | 在独立的 Valkey 9 与 PostgreSQL 上复验缓存、锁、订阅、文件登记、无主候选及清空缓存后的恢复 |
 | `./dev fmt` | 格式化 Go 源码 |
-| `./dev check` | 检查接口契约、Go 格式、`go vet`、模块分层与公开包引用 |
+| `./dev check-boundaries` | 核对模块声明、Go 依赖及 PostgreSQL 迁移，构建和启动必装组合，验证边界反例 |
+| `./dev check` | 检查接口契约、Go 格式、`go vet` 并执行 `check-boundaries` |
 | `./dev verify` | 检查、测试、构建，核验静态 ELF、命令行版本和两个客户端的实际响应 |
 | `./dev acceptance` | 在临时克隆中复验当前提交，注入生成物差异、不兼容字段、缺少操作类别、格式、分层及 cgo 反例，并用旧客户端读取扩展后的服务 |
 
@@ -293,7 +294,7 @@ export THINGS_RABBITMQ_CONFIG_FILE=/run/secrets/things-rabbitmq-install.json
 
 ## 按提交号取回程序
 
-每次推送和 PR 更新都会运行 [平台 CI](.github/workflows/ci.yml)。先重新生成并比较接口产物，再检查、测试、运行三端联调，从全新的缓存重新编译，验证静态链接、分层和契约兼容性。两个目标架构通过后，各有一台同架构的独立执行机用只读权限下载产物、核验摘要并运行程序。每夜流水线还会运行已实现的反例和旧客户端联调。G12 的离线安装冒烟在 M1.8 接入，G13 的性能基线在 M2.6 接入。
+每次推送和 PR 更新都会运行 [平台 CI](.github/workflows/ci.yml)。先重新生成并比较接口产物，再检查、测试、运行三端联调，从全新的缓存重新编译，验证静态链接、分层和契约兼容性。两个目标架构通过后，各有一台同架构的独立执行机用只读权限下载产物、核验摘要并运行程序。每次推送和 PR 都会验证模块边界反例。每夜流水线还会运行契约、格式、cgo 等工程反例和旧客户端联调。G12 的离线安装冒烟在 M1.8 接入，G13 的性能基线在 M2.6 接入。
 
 在装有 GitHub CLI 的 Linux 机器上，使用有仓库读取权限的账号登录，设置实际提交号和架构后执行下列命令。也可在仓库 Actions 页打开该提交的成功运行，下载同名制品并查看日志。
 
@@ -345,6 +346,21 @@ gh run view "$run" --repo "$repo" --log
 | `web` | 前端工作区 |
 | `runner` | Python 算法运行器和插件 SDK |
 | `deploy` | 容器内开发命令、构建检查和后续部署工具 |
+
+## 核验模块边界
+
+在仓库根目录运行 `./dev check-boundaries`。命令读取当前检出的源码，包括尚未提交的新包。开头列出模块目录、正式标识、所属 PostgreSQL schema 及声明依赖。错误会指出完整 Go 引用路径，或迁移文件、行号和目标 schema。`./dev check`、`./dev verify` 和每次推送、PR 的双架构断网构建执行同一检查。[检查实现](deploy/boundaries.py) · [裁剪构建和反例](deploy/test-boundaries.sh)
+
+| 来源 | 允许的依赖 |
+|---|---|
+| 五个必装模块与内核公共代码 | 公共接口、其他内核包与所需基础设施。完整导入图必须独立于 `internal/modules` |
+| 可选模块 | 自己的包、内核公开的 `module` 和 `buildinfo`、公共契约与基础设施。引用另一可选模块时，在自己的 `dependencies` 中填对方的模块 ID。经公共辅助包引用也要核对 |
+| 接入前置 | 本地规则、暂存、消息转发及所需技术库。禁止从 `internal/gateway` 直接或间接引入内核、可选模块和数据库访问包。四角色的组合入口位于 `cmd/platform` |
+| PostgreSQL 迁移 | 必装模块的 SQL 使用内核 schema。可选表可引用内核表。静态检查按实际 schema 名核对 SQL，`./dev test-postgres` 从已安装的 PostgreSQL 约束目录核验外键方向 |
+
+正式模块在自己的目录中保存 `module.json`，登记 `id`、`version`、`required`、`schema` 和 `dependencies`。模块把这份文件与 `migrations/*.sql` 一起嵌入程序，通过 `module.MustLoad` 得到声明，再绑定服务、任务和贡献。加入装配时把模块接入完整声明测试，核对编译后的字段及实际嵌入的 SQL。[项目与台账声明](internal/kernel/projectregistry/module.json) · [可选模块装配](internal/modules/example/descriptor.go) · [声明一致性测试](cmd/platform/source_manifest_test.go)
+
+裁剪构建在临时副本中拿掉整个 `internal/modules/`，使用 `things_required` 标签编译同一个入口，并测试其余全部 Go 包。启动后从 TypeScript HTTP 和 Python gRPC 客户端读取版本，并核验示例接口缺席。默认的 `./dev test` 运行含示例模块的完整装配。客户现场按授权启用同一发行制品中的业务模块。
 
 ## 用样板创建测试模块
 

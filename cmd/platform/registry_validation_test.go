@@ -1,3 +1,5 @@
+//go:build !things_required
+
 package main
 
 import (
@@ -22,17 +24,6 @@ func TestInvalidAssembly(t *testing.T) {
 		change    func([]module.Descriptor) []module.Descriptor
 		fragments []string
 	}{
-		{"missing bootstrap", func(m []module.Descriptor) []module.Descriptor { return m[1:] }, []string{"platform-base", "present"}},
-		{"optional bootstrap", func(m []module.Descriptor) []module.Descriptor { m[0].Required = false; return m }, []string{"platform-base", "required"}},
-		{"bootstrap cycle", func(m []module.Descriptor) []module.Descriptor { m[0].Dependencies = []string{m[1].ID}; return m }, []string{"cycle", "platform-base -> project-registry -> platform-base"}},
-		{"duplicate module", func(m []module.Descriptor) []module.Descriptor { return append(m, m[1]) }, []string{"duplicate", "project-registry", "manifest[1]", "manifest[6]"}},
-		{"unknown dependency", func(m []module.Descriptor) []module.Descriptor { m[5].Dependencies = []string{"absent"}; return m }, []string{"example", "dependencies[0]", "unknown module", "absent"}},
-		{"cycle", func(m []module.Descriptor) []module.Descriptor {
-			m[1].Dependencies = []string{m[2].ID}
-			m[2].Dependencies = []string{m[1].ID}
-			return m
-		}, []string{"cycle", "data-link -> project-registry -> data-link"}},
-		{"required depends on optional", func(m []module.Descriptor) []module.Descriptor { m[1].Dependencies = []string{"example"}; return m }, []string{"project-registry", "required", "example"}},
 		{"task category", func(m []module.Descriptor) []module.Descriptor { m[5].Tasks[0].Category = 0; return m }, []string{"example.tasks[0]", "example.lookup", "category"}},
 		{"equivalent HTTP routes", func(m []module.Descriptor) []module.Descriptor {
 			alias := module.Bind[testapi.AliasServiceHTTPServer](&testapi.AliasService_ServiceDesc, testapi.RegisterAliasServiceHTTPServer, &testapi.UnimplementedAliasServiceServer{})

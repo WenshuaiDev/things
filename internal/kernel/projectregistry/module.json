@@ -1,0 +1,9 @@
+{
+  "id": "project-registry",
+  "version": "1",
+  "required": true,
+  "schema": "project_registry",
+  "dependencies": [
+    "platform-base"
+  ]
+}

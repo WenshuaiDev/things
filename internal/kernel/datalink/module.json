@@ -1,0 +1,9 @@
+{
+  "id": "data-link",
+  "version": "1",
+  "required": true,
+  "schema": "data_link",
+  "dependencies": [
+    "platform-base"
+  ]
+}

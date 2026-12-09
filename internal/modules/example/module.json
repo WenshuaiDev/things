@@ -1,0 +1,9 @@
+{
+  "id": "example",
+  "version": "1",
+  "required": false,
+  "schema": "example",
+  "dependencies": [
+    "platform-base"
+  ]
+}

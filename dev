@@ -53,7 +53,7 @@ case "$action" in
         ;;
     *)
         case "$action" in
-            generate|check-api|interop|check|verify|acceptance)
+            generate|check-api|interop|check|check-boundaries|verify|acceptance)
                 image=$(docker build -q --build-arg "GO_IMAGE=$image" --target tools -f deploy/contract-tools/Dockerfile .)
                 ;;
         esac

@@ -6,9 +6,9 @@ import (
 	"github.com/WenshuaiDev/things/internal/kernel/module"
 )
 
-//go:embed migrations/*.sql
+//go:embed module.json migrations/*.sql
 var migrations embed.FS
 
 func Descriptor() module.Descriptor {
-	return module.Descriptor{ID: "data-link", Version: "1", Required: true, Schema: "data_link", Migrations: migrations, Dependencies: []string{module.BaseID}}
+	return module.MustLoad(migrations)
 }

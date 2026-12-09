@@ -1,0 +1,9 @@
+{
+  "id": "program-stats",
+  "version": "1",
+  "required": true,
+  "schema": "program_stats",
+  "dependencies": [
+    "platform-base"
+  ]
+}

@@ -3,6 +3,8 @@ package module
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io/fs"
 
 	contract "github.com/WenshuaiDev/things/api/gen/go/things/contract/v1"
@@ -50,4 +52,19 @@ type Descriptor struct {
 	Subscriptions []Subscription `json:"subscriptions,omitempty"`
 	Permissions   []string       `json:"permissions,omitempty"`
 	Contributions []Contribution `json:"contributions,omitempty"`
+}
+
+// MustLoad loads the build-time module declaration shipped with its SQL.
+// A missing or malformed embedded manifest is a packaging error.
+func MustLoad(files fs.FS) Descriptor {
+	body, err := fs.ReadFile(files, "module.json")
+	if err != nil {
+		panic(err)
+	}
+	var d Descriptor
+	if err := json.Unmarshal(body, &d); err != nil {
+		panic(fmt.Errorf("module.json: %w", err))
+	}
+	d.Migrations = files
+	return d
 }

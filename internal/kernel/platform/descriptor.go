@@ -7,8 +7,7 @@ import (
 )
 
 func Descriptor() module.Descriptor {
-	return module.Descriptor{
-		ID: module.BaseID, Required: true, Version: "1", Schema: "platform", Migrations: files,
-		Services: []module.Service{module.Bind[v1.VersionServiceHTTPServer](&v1.VersionService_ServiceDesc, v1.RegisterVersionServiceHTTPServer, &service.VersionService{})},
-	}
+	d := module.MustLoad(files)
+	d.Services = []module.Service{module.Bind[v1.VersionServiceHTTPServer](&v1.VersionService_ServiceDesc, v1.RegisterVersionServiceHTTPServer, &service.VersionService{})}
+	return d
 }
