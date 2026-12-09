@@ -3,11 +3,13 @@ package registry
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/WenshuaiDev/things/internal/infra/messaging"
 	"github.com/WenshuaiDev/things/internal/infra/postgres/migrate"
 	"github.com/WenshuaiDev/things/internal/kernel/module"
 )
@@ -30,8 +32,8 @@ var pathVariable = regexp.MustCompile(`\{[^{}]+\}`)
 // Google HTTP templates select a handler by method, literals and wildcard
 // segments. The name of the request field that receives a capture is immaterial.
 func httpRouteKey(binding string) string {
-	method, path, _ := strings.Cut(binding, " ")
-	shape := pathVariable.ReplaceAllStringFunc(path, func(variable string) string {
+	method, template, _ := strings.Cut(binding, " ")
+	shape := pathVariable.ReplaceAllStringFunc(template, func(variable string) string {
 		_, pattern, explicit := strings.Cut(variable[1:len(variable)-1], "=")
 		if !explicit {
 			return "{*}"
@@ -44,7 +46,42 @@ func httpRouteKey(binding string) string {
 		}
 		return strings.Join(segments, "/")
 	})
-	return strings.ToUpper(method) + " " + shape
+	return strings.ToUpper(method) + " " + path.Clean(shape)
+}
+
+// Kratos matches HTTP bindings in registration order. A literal endpoint must
+// keep its owner when an edition adds a service with a matching template.
+func checkLiteralRoutes(modules []definition) error {
+	type endpoint struct{ method, path, location string }
+	var literals []endpoint
+	type template struct {
+		pattern  *regexp.Regexp
+		location string
+	}
+	patterns := map[string][]template{}
+	wildcards := strings.NewReplacer(`\{\*\}`, "[^/]+", `\{\*\*\}`, ".*")
+	for _, d := range modules {
+		for _, route := range d.Routes {
+			for _, binding := range route.HTTP {
+				method, path, _ := strings.Cut(httpRouteKey(binding), " ")
+				location := d.ID + " " + route.Operation + " " + binding
+				if strings.Contains(path, "{") {
+					re := regexp.MustCompile("^" + wildcards.Replace(regexp.QuoteMeta(path)) + "$")
+					patterns[method] = append(patterns[method], template{re, location})
+				} else {
+					literals = append(literals, endpoint{method, path, location})
+				}
+			}
+		}
+	}
+	for _, literal := range literals {
+		for _, pattern := range patterns[literal.method] {
+			if pattern.pattern.MatchString(literal.path) {
+				return fmt.Errorf("ambiguous HTTP bindings: %s overlaps %s", literal.location, pattern.location)
+			}
+		}
+	}
+	return nil
 }
 
 func unique(seen map[string]string, key, location string) error {
@@ -115,6 +152,9 @@ func New(descriptors ...module.Descriptor) (*Assembly, error) {
 		}
 		a.modules = append(a.modules, def)
 		migrations = append(migrations, migrate.Module{ID: d.ID, Schema: d.Schema, Files: d.Migrations})
+	}
+	if err := checkLiteralRoutes(a.modules); err != nil {
+		return nil, err
 	}
 	a.plan, err = migrate.New(migrations...)
 	if err != nil {
@@ -201,6 +241,9 @@ func validateEntries(d module.Descriptor, seen map[string]string) (definition, e
 	}
 	for i, t := range d.Tasks {
 		pos := fmt.Sprintf("%s.tasks[%d] (%s)", d.ID, i, t.ID)
+		if err := messaging.ValidateName(t.ID); err != nil {
+			return def, fmt.Errorf("%s.id: %w", pos, err)
+		}
 		if !identifier.MatchString(t.ID) || !module.ValidCategory(t.Category) || t.Handle == nil {
 			return def, fmt.Errorf("%s: invalid task ID, category or handler", pos)
 		}
@@ -210,6 +253,12 @@ func validateEntries(d module.Descriptor, seen map[string]string) (definition, e
 	}
 	for i, s := range d.Subscriptions {
 		pos := fmt.Sprintf("%s.subscriptions[%d] (%s)", d.ID, i, s.ID)
+		if err := messaging.ValidateName(s.ID); err != nil {
+			return def, fmt.Errorf("%s.id: %w", pos, err)
+		}
+		if err := messaging.ValidateName(s.Event); err != nil {
+			return def, fmt.Errorf("%s.event: %w", pos, err)
+		}
 		if !identifier.MatchString(s.ID) || !identifier.MatchString(s.Event) || !module.ValidCategory(s.Category) || s.Handle == nil {
 			return def, fmt.Errorf("%s: invalid subscription ID, event, category or handler", pos)
 		}

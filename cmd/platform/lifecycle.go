@@ -88,7 +88,7 @@ func (r *role) status() roleStatus {
 	for name, state := range r.states {
 		s.Dependencies[name] = state
 	}
-	if r.backlog != nil {
+	if r.backlog != nil && r.states["backlog"].Up {
 		if n := r.backlog(); n >= 0 {
 			s.PendingSegments = &n
 		}

@@ -12,7 +12,71 @@ import (
 	"github.com/WenshuaiDev/things/internal/kernel/module"
 	"github.com/WenshuaiDev/things/internal/kernel/registry"
 	"github.com/WenshuaiDev/things/internal/modules/example/testapi"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
+
+type summaryService struct {
+	testapi.UnimplementedSummaryServer
+}
+
+func (summaryService) Latest(context.Context, *emptypb.Empty) (*testapi.LabelReply, error) {
+	return &testapi.LabelReply{Name: "required summary"}, nil
+}
+
+func TestLiteralRouteOwnership(t *testing.T) {
+	modules := exampleAssembly(func(string) {})
+	for i, d := range modules {
+		if d.ID == "program-stats" {
+			modules[i].Services = append(d.Services, module.Bind[testapi.SummaryHTTPServer](
+				&testapi.Summary_ServiceDesc, testapi.RegisterSummaryHTTPServer, summaryService{}))
+		}
+	}
+	core := mustAssemble(t, modules[:len(modules)-1]).Compiled(registry.Conditions{})
+	c := serveIndex(t, core)
+	reply, err := testapi.NewSummaryClient(c.rpc).Latest(t.Context(), &emptypb.Empty{})
+	if err != nil || reply.GetName() != "required summary" {
+		t.Fatalf("required gRPC: %v %v", reply, err)
+	}
+	body := request(t, c.base+"/test/v1/labels/latest", "GET", 200)
+	if !strings.Contains(string(body), reply.Name) {
+		t.Fatalf("required HTTP: %s", body)
+	}
+	for range 2 {
+		_, err := registry.New(modules...)
+		for _, part := range []string{"ambiguous HTTP", "program-stats", "Summary/Latest GET /test/v1/labels/latest", "example", "ExampleService/Lookup GET /test/v1/labels/{code}"} {
+			if err == nil || !strings.Contains(err.Error(), part) {
+				t.Fatalf("missing %q in %v", part, err)
+			}
+		}
+		slices.Reverse(modules)
+	}
+}
+
+func TestWorkerNameLengths(t *testing.T) {
+	for _, field := range []string{"task", "subscription", "event"} {
+		for _, size := range []int{96, 97} {
+			modules := exampleAssembly(func(string) {})
+			example := &modules[len(modules)-1]
+			name := strings.Repeat("a", size)
+			var location string
+			switch field {
+			case "task":
+				example.Tasks[0].ID = name
+				location = "example.tasks[0]"
+			case "subscription":
+				example.Subscriptions[0].ID = name
+				location = "example.subscriptions[0]"
+			case "event":
+				example.Subscriptions[0].Event = name
+				location = ".event"
+			}
+			_, err := registry.New(modules...)
+			if size == 96 && err != nil || size == 97 && (err == nil || !strings.Contains(err.Error(), location) || !strings.Contains(err.Error(), name)) {
+				t.Errorf("%s length %d: %v", field, size, err)
+			}
+		}
+	}
+}
 
 func TestInvalidAssembly(t *testing.T) {
 	cases := []struct {

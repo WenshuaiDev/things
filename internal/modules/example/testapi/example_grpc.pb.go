@@ -126,6 +126,108 @@ var ExampleService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	Summary_Latest_FullMethodName = "/things.test.v1.Summary/Latest"
+)
+
+// SummaryClient is the client API for Summary service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type SummaryClient interface {
+	Latest(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*LabelReply, error)
+}
+
+type summaryClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewSummaryClient(cc grpc.ClientConnInterface) SummaryClient {
+	return &summaryClient{cc}
+}
+
+func (c *summaryClient) Latest(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*LabelReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LabelReply)
+	err := c.cc.Invoke(ctx, Summary_Latest_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SummaryServer is the server API for Summary service.
+// All implementations must embed UnimplementedSummaryServer
+// for forward compatibility.
+type SummaryServer interface {
+	Latest(context.Context, *emptypb.Empty) (*LabelReply, error)
+	mustEmbedUnimplementedSummaryServer()
+}
+
+// UnimplementedSummaryServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedSummaryServer struct{}
+
+func (UnimplementedSummaryServer) Latest(context.Context, *emptypb.Empty) (*LabelReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Latest not implemented")
+}
+func (UnimplementedSummaryServer) mustEmbedUnimplementedSummaryServer() {}
+func (UnimplementedSummaryServer) testEmbeddedByValue()                 {}
+
+// UnsafeSummaryServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to SummaryServer will
+// result in compilation errors.
+type UnsafeSummaryServer interface {
+	mustEmbedUnimplementedSummaryServer()
+}
+
+func RegisterSummaryServer(s grpc.ServiceRegistrar, srv SummaryServer) {
+	// If the following call panics, it indicates UnimplementedSummaryServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&Summary_ServiceDesc, srv)
+}
+
+func _Summary_Latest_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SummaryServer).Latest(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Summary_Latest_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SummaryServer).Latest(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// Summary_ServiceDesc is the grpc.ServiceDesc for Summary service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var Summary_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "things.test.v1.Summary",
+	HandlerType: (*SummaryServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Latest",
+			Handler:    _Summary_Latest_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "things/test/v1/example.proto",
+}
+
+const (
 	AliasService_Lookup_FullMethodName = "/things.test.v1.AliasService/Lookup"
 )
 

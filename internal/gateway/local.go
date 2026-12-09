@@ -66,12 +66,10 @@ func (g *Local) CheckRules(ctx context.Context) error {
 
 func (g *Local) PendingSegments() int64 { return g.pending.Load() }
 
-func (g *Local) CheckSpool(ctx context.Context) (err error) {
-	defer func() {
-		if err != nil {
-			g.pending.Store(-1)
-		}
-	}()
+func (g *Local) CheckSpool(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f, err := os.CreateTemp(g.spool, ".things-probe-*")
 	if err != nil {
 		return fmt.Errorf("spool is not writable: %w", err)
@@ -81,6 +79,15 @@ func (g *Local) CheckSpool(ctx context.Context) (err error) {
 	if err != nil {
 		return fmt.Errorf("spool write and sync: %w", err)
 	}
+	return ctx.Err()
+}
+
+func (g *Local) CheckBacklog(ctx context.Context) (err error) {
+	defer func() {
+		if err != nil {
+			g.pending.Store(-1)
+		}
+	}()
 	dir, err := os.Open(g.spool)
 	if err != nil {
 		return err
@@ -103,6 +110,9 @@ func (g *Local) CheckSpool(ctx context.Context) (err error) {
 		if err != nil {
 			return err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	g.pending.Store(pending)
 	return nil

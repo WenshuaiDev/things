@@ -105,9 +105,20 @@ func (p *Plan) Check(ctx context.Context, db *sql.DB) error {
 
 // Apply returns the number of scripts committed by this invocation, including on partial failure.
 func (p *Plan) Apply(ctx context.Context, db *sql.DB) (int, error) {
+	var count int
+	err := WithLock(ctx, db, func(conn *sql.Conn) error {
+		var err error
+		count, err = p.ApplyLocked(ctx, conn)
+		return err
+	})
+	return count, err
+}
+
+// WithLock serializes the full install, including registry checks and publication.
+func WithLock(ctx context.Context, db *sql.DB, install func(*sql.Conn) error) error {
 	conn, err := db.Conn(ctx)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	// Retire this maintenance session on every exit. A physical disconnect releases its
 	// session lock even when cancellation made the result of the lock request uncertain.
@@ -116,8 +127,13 @@ func (p *Plan) Apply(ctx context.Context, db *sql.DB) (int, error) {
 		_ = conn.Close()
 	}()
 	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", lockKey); err != nil {
-		return 0, fmt.Errorf("acquire PostgreSQL migration lock: %w", err)
+		return fmt.Errorf("acquire PostgreSQL migration lock: %w", err)
 	}
+	return install(conn)
+}
+
+// ApplyLocked applies pending scripts on the session supplied by WithLock.
+func (p *Plan) ApplyLocked(ctx context.Context, conn *sql.Conn) (int, error) {
 	work, err := p.inspect(ctx, conn)
 	if err != nil {
 		return 0, err

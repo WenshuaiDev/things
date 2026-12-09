@@ -34,6 +34,33 @@ import (
 
 func init() {
 	testEditions["example"] = func() []module.Descriptor { return exampleAssembly(func(string) {}) }
+	testEditions["conflicting-upgrade"] = func() []module.Descriptor { return upgradeEdition("1") }
+	testEditions["compatible-upgrade"] = func() []module.Descriptor { return upgradeEdition("2") }
+}
+
+func upgradeEdition(contributionVersion string) []module.Descriptor {
+	modules := exampleAssembly(func(string) {})
+	for i := range modules {
+		d := &modules[i]
+		switch d.ID {
+		case "data-link":
+			const first = "migrations/0001_schema.sql"
+			content, err := fs.ReadFile(d.Migrations, first)
+			if err != nil {
+				panic(err)
+			}
+			d.Migrations = fstest.MapFS{
+				first:                        {Data: content},
+				"migrations/0002_marker.sql": {Data: []byte("CREATE TABLE data_link.upgrade_marker(id integer PRIMARY KEY);")},
+			}
+			d.Version = "2"
+		case "example":
+			d.Version = "2"
+			d.Contributions[0].Title = "Changed"
+			d.Contributions[0].Version = contributionVersion
+		}
+	}
+	return modules
 }
 
 func queryRelease(t *testing.T, dsn string) registry.Report {
@@ -92,7 +119,6 @@ func TestRegistryUpgrade(t *testing.T) {
 	if !slices.Equal(ids, []string{"basic-alarm", "data-link", "platform-base", "program-stats", "project-registry"}) || !report.Degraded || len(report.Contributions) != 0 {
 		t.Fatalf("release report %+v", report)
 	}
-	checkPackagedServer(t, dsn)
 	for _, mode := range []string{"complete", "deadline"} {
 		t.Run("drain-"+mode, func(t *testing.T) { checkActiveShutdown(t, dsn, mode) })
 	}
@@ -135,6 +161,17 @@ func TestRegistryUpgrade(t *testing.T) {
 	if number(t, pool, "SELECT count(*) FROM platform.registry_versions") != before {
 		t.Fatal("non-idempotent registration")
 	}
+	checkPackagedServer(t, dsn, func() {
+		for range 2 {
+			runCLI(t, command(t, dsn, "conflicting-upgrade", "upgrade-conflict"), 1,
+				"applied=0", "contribution example.labels@1: immutable registration conflict")
+		}
+		if number(t, pool, history) != 7 || number(t, pool, "SELECT count(*) FROM platform.registry_versions") != before ||
+			number(t, pool, "SELECT count(*) WHERE to_regclass('data_link.upgrade_marker') IS NOT NULL") != 0 {
+			t.Fatal("conflicting upgrade changed SQL, migration history or registry")
+		}
+		runCLI(t, command(t, dsn, "example", "prior-edition", "--check"), 0, "schema matches")
+	})
 
 	// The module revision is new but tries to overwrite the existing contribution revision.
 	// No part of the attempted publication may remain in the registry.
@@ -165,6 +202,12 @@ func TestRegistryUpgrade(t *testing.T) {
 	items := priorIndex.Report("ui.menu").Contributions
 	if len(items) != 1 || items[0].Title != "Labels" || items[0].Version != "1" {
 		t.Fatalf("prior contribution changed: %+v", items)
+	}
+	runCLI(t, command(t, dsn, "compatible-upgrade", "upgrade-corrected"), 0, "applied=1", "data-link=2")
+	runCLI(t, command(t, dsn, "compatible-upgrade", "upgrade-corrected"), 0, "applied=0")
+	runCLI(t, command(t, dsn, "compatible-upgrade", "upgrade-corrected", "--check"), 0, "schema matches")
+	if number(t, pool, history) != 8 || number(t, pool, "SELECT count(*) WHERE to_regclass('data_link.upgrade_marker') IS NOT NULL") != 1 {
+		t.Fatal("corrected upgrade did not commit its SQL and history")
 	}
 }
 
@@ -204,6 +247,15 @@ func checkSchemaOwnership(t *testing.T, pool *sql.DB, modules []module.Descripto
 		}
 	}
 	assertKey("")
+	const comment = "Core catalog for example records"
+	execComment := "COMMENT ON SCHEMA platform IS '" + comment + "'"
+	if _, err := tx.ExecContext(t.Context(), execComment); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := tx.QueryRowContext(t.Context(), "SELECT obj_description('platform'::regnamespace, 'pg_namespace')").Scan(&stored); err != nil || stored != comment {
+		t.Fatalf("schema comment = %q: %v", stored, err)
+	}
 	// Both directions are exercised in this transaction, then rolled back.
 	if _, err := tx.ExecContext(t.Context(), `CREATE TABLE example.ownership_probe (
 		id integer PRIMARY KEY, kind text, entry_id text,
@@ -217,12 +269,12 @@ func checkSchemaOwnership(t *testing.T, pool *sql.DB, modules []module.Descripto
 	assertKey("platform.ownership_probe -> example.ownership_probe")
 }
 
-func checkPackagedServer(t *testing.T, dsn string) {
+func checkPackagedServer(t *testing.T, dsn string, during func()) {
 	t.Helper()
 	// Each PostgreSQL suite runs in its own disposable tool container.
 	const baseURL = "http://127.0.0.1:18201"
 	cmd := exec.CommandContext(t.Context(), os.Getenv("THINGS_TEST_PLATFORM"), "server", "--http-addr", "127.0.0.1:18201", "--grpc-addr", "127.0.0.1:19201", "--internal-addr", "127.0.0.1:18202")
-	cmd.Env = append(os.Environ(), "THINGS_POSTGRES_DSN="+dsn)
+	cmd.Env = append(os.Environ(), "THINGS_POSTGRES_DSN="+dsn, "THINGS_PROBE_INTERVAL=50ms")
 	var log bytes.Buffer
 	cmd.Stdout = &log
 	cmd.Stderr = &log
@@ -257,6 +309,11 @@ func checkPackagedServer(t *testing.T, dsn string) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	request(t, baseURL+"/api/ui/v1/platform/version", "GET", 200)
+	during()
+	// Observe the running edition again after its next schema/readiness probe.
+	time.Sleep(150 * time.Millisecond)
+	request(t, "http://127.0.0.1:18202/readyz", "GET", 200)
 	request(t, baseURL+"/api/ui/v1/platform/version", "GET", 200)
 	request(t, baseURL+"/test/v1/labels/P01", "GET", 404)
 	conn, err := grpc.NewClient("127.0.0.1:19201", grpc.WithTransportCredentials(insecure.NewCredentials()))

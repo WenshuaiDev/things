@@ -79,6 +79,64 @@ func (c *ExampleServiceHTTPClientImpl) Lookup(ctx context.Context, in *LabelRequ
 	return &out, nil
 }
 
+const OperationSummaryLatest = "/things.test.v1.Summary/Latest"
+
+type SummaryHTTPServer interface {
+	Latest(context.Context, *emptypb.Empty) (*LabelReply, error)
+}
+
+func RegisterSummaryHTTPServer(s *http.Server, srv SummaryHTTPServer) {
+	r := s.Route("/")
+	r.Handle("GET", "/test/v1/labels/latest", _Summary_Latest0_HTTP_Handler(srv))
+}
+
+func _Summary_Latest0_HTTP_Handler(srv SummaryHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in emptypb.Empty
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSummaryLatest)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.Latest(ctx, req.(*emptypb.Empty))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*LabelReply)
+		return ctx.Result(200, reply)
+	}
+}
+
+type SummaryHTTPClient interface {
+	Latest(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *LabelReply, err error)
+}
+
+type SummaryHTTPClientImpl struct {
+	cc *http.Client
+}
+
+func NewSummaryHTTPClient(client *http.Client) SummaryHTTPClient {
+	return &SummaryHTTPClientImpl{client}
+}
+
+func (c *SummaryHTTPClientImpl) Latest(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*LabelReply, error) {
+	var out LabelReply
+	pattern := "/test/v1/labels/latest"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationSummaryLatest),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 const OperationAliasServiceLookup = "/things.test.v1.AliasService/Lookup"
 
 type AliasServiceHTTPServer interface {

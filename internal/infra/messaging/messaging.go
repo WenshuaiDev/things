@@ -129,6 +129,8 @@ func (msg Message) Validate() error {
 
 type Delivery struct {
 	Message
+	// RoutingKey is the broker key that routed this delivery to the queue.
+	RoutingKey string
 	// Attempt is one plus the broker failure count, including failures before
 	// dead-lettering. Reason is populated for dead letters.
 	Attempt int64

@@ -214,6 +214,8 @@ def sql_references(sql, schemas):
             if quoted:
                 literal = literal.replace("''", "'")
             previous = words[i - 1] if i else ""
+            if statement[0] == "comment" and previous == "is":
+                continue
             routine = previous == "as" and statement[0] == "create" and ("function" in statement or "procedure" in statement)
             if statement[0] == "do" or previous == "execute" or routine:
                 for ident, inner in sql_references(literal, schemas):

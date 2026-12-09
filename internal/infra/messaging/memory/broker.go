@@ -175,6 +175,7 @@ func (c *cursor) Close() error {
 }
 
 type queued struct {
+	key     string
 	msg     m.Message
 	at      time.Time
 	attempt int64
@@ -234,9 +235,9 @@ func (b *Broker) Bind(ctx context.Context, subscriber, key string) error {
 	return nil
 }
 
-func (q *queue) put(msg m.Message, at time.Time) {
+func (q *queue) put(msg m.Message, key string, at time.Time) {
 	msg.Body = bytes.Clone(msg.Body)
-	q.items = append(q.items, &queued{msg: msg, at: at, attempt: 1})
+	q.items = append(q.items, &queued{msg: msg, key: key, at: at, attempt: 1})
 }
 
 func (b *Broker) Publish(ctx context.Context, key string, msg m.Message) error {
@@ -255,7 +256,7 @@ func (b *Broker) Publish(ctx context.Context, key string, msg m.Message) error {
 		return m.ErrUnroutable
 	}
 	for name := range b.bindings[key] {
-		b.queues[name].put(msg, time.Time{})
+		b.queues[name].put(msg, key, time.Time{})
 	}
 	b.notify()
 	return nil
@@ -277,7 +278,7 @@ func (b *Broker) Enqueue(ctx context.Context, kind string, msg m.Message, at tim
 	if q == nil {
 		return m.ErrUnroutable
 	}
-	q.put(msg, at)
+	q.put(msg, kind, at)
 	b.notify()
 	return nil
 }
@@ -343,7 +344,11 @@ func (r *receiver) Next(ctx context.Context) (m.Delivery, error) {
 				r.pending = item
 				msg := item.msg
 				msg.Body = bytes.Clone(msg.Body)
-				delivery := m.Delivery{Message: msg, Attempt: item.attempt, Reason: item.reason, Ack: func() error { return r.settle(item, false) }, Retry: func() error { return r.settle(item, true) }}
+				delivery := m.Delivery{
+					Message: msg, RoutingKey: item.key, Attempt: item.attempt, Reason: item.reason,
+					Ack:   func() error { return r.settle(item, false) },
+					Retry: func() error { return r.settle(item, true) },
+				}
 				b.mu.Unlock()
 				return delivery, nil
 			}

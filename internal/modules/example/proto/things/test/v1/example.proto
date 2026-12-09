@@ -19,6 +19,13 @@ service ExampleService {
 message LabelRequest { string code = 1; }
 message LabelReply { string name = 1; }
 
+service Summary {
+  rpc Latest(google.protobuf.Empty) returns (LabelReply) {
+    option (google.api.http) = { get: "/test/v1/labels/latest" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
 // Assembled alongside ExampleService only to verify that the router rejects
 // identical matches even when the request fields have different names.
 service AliasService {
