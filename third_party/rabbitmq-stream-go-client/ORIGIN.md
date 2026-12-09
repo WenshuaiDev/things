@@ -6,4 +6,4 @@ Things adds `ProducerOptions.ExplicitPublishingIDs` in `pkg/stream/producer.go` 
 
 In `pkg/stream/environment.go`, Things adds an opt-in single locator connection attempt and synchronizes locator reads with reconnects. This lets a subscription stop while its broker is offline. The adapter schedules retries.
 
-`TCPParameters.ConnectionContext` bounds DNS, dialing, authentication and metadata reads for short-lived readiness checks. Canceling the context closes the probe sockets. Regular stream clients leave this field unset.
+`TCPParameters.ConnectionContext` bounds DNS, dialing, authentication and partition discovery for short-lived readiness checks. Cancellation closes the probe sockets and releases waiters for protocol replies, including the SASL and tune handshake. Regular stream clients leave this field unset.

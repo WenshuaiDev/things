@@ -163,6 +163,24 @@ func (c *Client) setLastHeartBeat(value time.Time) {
 	c.lastHeartBeat.value = value
 }
 
+func (c *Client) connectionContext() context.Context {
+	if ctx := c.tcpParameters.ConnectionContext; ctx != nil {
+		return ctx
+	}
+	return context.Background()
+}
+
+func (c *Client) readResponseData(resp *Response) (any, error) {
+	ctx := c.connectionContext()
+	select {
+	case data := <-resp.data:
+		return data, nil
+	case <-ctx.Done():
+		c.coordinator.discardResponse(resp)
+		return nil, ctx.Err()
+	}
+}
+
 func (c *Client) connect() error {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
@@ -176,10 +194,7 @@ func (c *Client) connect() error {
 		c.tuneState.requestedHeartbeat = int(c.tcpParameters.RequestedHeartbeat.Seconds())
 
 		servAddr := net.JoinHostPort(host, port)
-		connectCtx := c.tcpParameters.ConnectionContext
-		if connectCtx == nil {
-			connectCtx = context.Background()
-		}
+		connectCtx := c.connectionContext()
 		conn, errorConnection := (&net.Dialer{}).DialContext(connectCtx, "tcp", servAddr)
 		if errorConnection != nil {
 			logs.LogDebug("%s", errorConnection)
@@ -314,7 +329,10 @@ func (c *Client) peerProperties() (map[string]string, error) {
 		return nil, err.Err
 	}
 
-	serverProperties := <-resp.data
+	serverProperties, readErr := c.readResponseData(resp)
+	if readErr != nil {
+		return nil, readErr
+	}
 	_ = c.coordinator.RemoveResponseById(resp.correlationid)
 	return serverProperties.(map[string]string), nil
 }
@@ -352,7 +370,10 @@ func (c *Client) getSaslMechanisms() ([]string, error) {
 		_ = c.coordinator.RemoveResponseById(correlationId)
 		return nil, errWrite
 	}
-	data := <-resp.data
+	data, readErr := c.readResponseData(resp)
+	if readErr != nil {
+		return nil, readErr
+	}
 	if err := c.coordinator.RemoveResponseById(correlationId); err != nil {
 		return nil, err
 	}
@@ -376,7 +397,10 @@ func (c *Client) sendSaslAuthenticate(saslMechanism string, challengeResponse []
 		return err.Err
 	}
 	// double read for TUNE
-	tuneData := <-respTune.data
+	tuneData, readErr := c.readResponseData(respTune)
+	if readErr != nil {
+		return readErr
+	}
 	errR := c.coordinator.RemoveResponseByName("tune")
 	if errR != nil {
 		return errR
@@ -418,7 +442,10 @@ func (c *Client) exchangeVersion(serverVersion string) error {
 		return err.Err
 	}
 
-	commandsResponse := <-resp.data
+	commandsResponse, readErr := c.readResponseData(resp)
+	if readErr != nil {
+		return readErr
+	}
 	_ = c.coordinator.RemoveResponseById(resp.correlationid)
 	c.availableFeatures.ParseCommandVersions(commandsResponse.([]commandVersion))
 	return nil
@@ -437,7 +464,10 @@ func (c *Client) open(virtualHost string) error {
 		return err.Err
 	}
 
-	advHostPort := <-resp.data
+	advHostPort, readErr := c.readResponseData(resp)
+	if readErr != nil {
+		return readErr
+	}
 	c.connectionProperties.host = advHostPort.(ConnectionProperties).host
 	c.connectionProperties.port = advHostPort.(ConnectionProperties).port
 
@@ -1246,7 +1276,10 @@ func (c *Client) QueryPartitions(superStream string) ([]string, error) {
 		return nil, err.Err
 	}
 
-	data := <-resp.data
+	data, readErr := c.readResponseData(resp)
+	if readErr != nil {
+		return nil, readErr
+	}
 	_ = c.coordinator.RemoveResponseById(resp.correlationid)
 	return data.([]string), nil
 }
