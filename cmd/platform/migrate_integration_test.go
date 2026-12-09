@@ -14,14 +14,16 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/WenshuaiDev/things/internal/infra/postgres"
-	"github.com/WenshuaiDev/things/internal/infra/postgres/migrate"
+	"github.com/WenshuaiDev/things/internal/kernel/module"
 	"github.com/WenshuaiDev/things/internal/kernel/platform"
+	"github.com/WenshuaiDev/things/internal/kernel/registry"
 )
 
 //go:embed testdata/*/migrations/*.sql
@@ -29,7 +31,7 @@ var fixtures embed.FS
 
 const firstScript = "migrations/0001_entries.sql"
 
-func fixtureModules(edition string) ([]migrate.Module, error) {
+func fixtureModules(edition string) ([]module.Descriptor, error) {
 	catalog, _ := fs.Sub(fixtures, "testdata/catalog")
 	periods, _ := fs.Sub(fixtures, "testdata/periods")
 	old, err := fs.ReadFile(catalog, firstScript)
@@ -54,22 +56,25 @@ func fixtureModules(edition string) ([]migrate.Module, error) {
 	default:
 		return nil, fmt.Errorf("unknown fixture edition %q", edition)
 	}
-	return []migrate.Module{
-		platform.Migrations(),
-		{ID: "fixture-catalog", Schema: "fixture_catalog", Files: catalog},
-		{ID: "fixture-periods", Schema: "fixture_periods", Files: periods},
+	return []module.Descriptor{
+		platform.Descriptor(),
+		{ID: "fixture-catalog", Version: "1", Schema: "fixture_catalog", Migrations: catalog, Dependencies: []string{module.BaseID}},
+		{ID: "fixture-periods", Version: "1", Schema: "fixture_periods", Migrations: periods, Dependencies: []string{module.BaseID}},
 	}, nil
 }
 
 // Child processes invoke the real CLI dispatcher. The release binary has no test modules.
 func TestMain(m *testing.M) {
 	if edition := os.Getenv("THINGS_TEST_ASSEMBLY"); edition != "" {
+		if edition == "example" {
+			os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, exampleAssembly(func(string) {}), registry.Conditions{}))
+		}
 		modules, err := fixtureModules(edition)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, modules...))
+		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, modules, registry.Conditions{}))
 	}
 	os.Exit(m.Run())
 }
@@ -223,19 +228,19 @@ func TestPostgresAcceptance(t *testing.T) {
 	t.Run("release-on-empty-database", func(t *testing.T) {
 		release := os.Getenv("THINGS_TEST_RELEASE_DSN")
 		observer := openTestDB(t, release)
-		runCLI(t, command(t, release, "", "release", "--check"), 1, "module platform-base current=0 expected=1", "0001_migration_history.sql")
+		runCLI(t, command(t, release, "", "release", "--check"), 1, "module platform-base current=0 expected=2", "0001_migration_history.sql")
 		if n := number(t, observer.SQL(), "SELECT count(*) FROM pg_namespace WHERE nspname='platform'"); n != 0 {
 			t.Fatal("check modified empty database")
 		}
-		runCLI(t, command(t, release, "", "release"), 0, "applied=1")
+		runCLI(t, command(t, release, "", "release"), 0, "applied=6")
 		runCLI(t, command(t, release, "", "release"), 0, "applied=0")
 		execSQL(t, observer.SQL(), "GRANT USAGE ON SCHEMA platform TO things_check")
-		execSQL(t, observer.SQL(), "GRANT SELECT ON platform.migration_history TO things_check")
-		runCLI(t, command(t, os.Getenv("THINGS_TEST_CHECK_DSN"), "", "read-only", "--check"), 0, "schema matches: platform-base=1")
-		if number(t, observer.SQL(), history) != 1 {
+		execSQL(t, observer.SQL(), "GRANT SELECT ON platform.migration_history,platform.registry_entries,platform.registry_versions TO things_check")
+		runCLI(t, command(t, os.Getenv("THINGS_TEST_CHECK_DSN"), "", "read-only", "--check"), 0, "schema matches: platform-base=2")
+		if number(t, observer.SQL(), history) != 6 {
 			t.Fatal("release included test migrations")
 		}
-		if number(t, observer.SQL(), "SELECT count(*) FROM pg_namespace WHERE nspname IN ('fixture_catalog','fixture_periods')") != 0 {
+		if number(t, observer.SQL(), "SELECT count(*) FROM pg_namespace WHERE nspname IN ('fixture_catalog','fixture_periods','example')") != 0 {
 			t.Fatal("release created test schemas")
 		}
 	})
@@ -247,7 +252,7 @@ func TestPostgresAcceptance(t *testing.T) {
 		secondPID := blockedBy(t, pool, "second-migrator", firstPID)
 		t.Logf("PostgreSQL reports second pid %d waits for first pid %d", secondPID, firstPID)
 		release()
-		first.finish(t, "applied=3")
+		first.finish(t, "applied=4")
 		second.finish(t, "applied=0")
 	})
 	if t.Failed() {
@@ -255,7 +260,7 @@ func TestPostgresAcceptance(t *testing.T) {
 	}
 	execSQL(t, pool, "INSERT INTO fixture_catalog.entries(code) VALUES ('retained')")
 	t.Run("history-and-reentry", func(t *testing.T) {
-		if number(t, pool, history) != 3 || number(t, pool, "SELECT count(*) FROM pg_namespace WHERE nspname IN ('fixture_catalog','fixture_periods')") != 2 {
+		if number(t, pool, history) != 4 || number(t, pool, "SELECT count(*) FROM pg_namespace WHERE nspname IN ('fixture_catalog','fixture_periods')") != 2 {
 			t.Fatal("unexpected schemas or history")
 		}
 		modules, err := fixtureModules("initial")
@@ -263,23 +268,28 @@ func TestPostgresAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, m := range modules {
-			files, err := fs.ReadDir(m.Files, "migrations")
+			files, err := fs.ReadDir(m.Migrations, "migrations")
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, f := range files {
-				body, err := fs.ReadFile(m.Files, "migrations/"+f.Name())
+				body, err := fs.ReadFile(m.Migrations, "migrations/"+f.Name())
 				if err != nil {
 					t.Fatal(err)
 				}
-				if number(t, pool, `SELECT count(*) FROM platform.migration_history WHERE module_id=$1 AND version=1 AND script_name=$2 AND sha256=$3 AND applied_at IS NOT NULL`, m.ID, f.Name(), fmt.Sprintf("%x", sha256.Sum256(body))) != 1 {
+				v, _, _ := strings.Cut(f.Name(), "_")
+				version, err := strconv.Atoi(v)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if number(t, pool, `SELECT count(*) FROM platform.migration_history WHERE module_id=$1 AND version=$4 AND script_name=$2 AND sha256=$3 AND applied_at IS NOT NULL`, m.ID, f.Name(), fmt.Sprintf("%x", sha256.Sum256(body)), version) != 1 {
 					t.Fatalf("wrong ledger entry for %s", m.ID)
 				}
 			}
 		}
 		runCLI(t, command(t, dsn, "initial", "check", "--check"), 0, "fixture-catalog=1, fixture-periods=1")
 		runCLI(t, command(t, dsn, "initial", "reentry"), 0, "applied=0")
-		if number(t, pool, history) != 3 || number(t, pool, stored) != 1 {
+		if number(t, pool, history) != 4 || number(t, pool, stored) != 1 {
 			t.Fatal("reentry changed data")
 		}
 	})
@@ -291,7 +301,7 @@ func TestPostgresAcceptance(t *testing.T) {
 		for _, args := range [][]string{{"--check"}, nil} {
 			runCLI(t, command(t, dsn, "changed", "changed", args...), 1, "fixture-catalog", "0001_entries.sql", h1, h2)
 		}
-		if number(t, pool, note) != 0 || number(t, pool, history) != 3 {
+		if number(t, pool, note) != 0 || number(t, pool, history) != 4 {
 			t.Fatal("a rejected edition changed the database")
 		}
 		execSQL(t, pool, "ALTER SCHEMA fixture_periods RENAME TO missing_periods")
@@ -324,18 +334,18 @@ func TestPostgresAcceptance(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		if number(t, pool, note) != 0 || number(t, pool, history) != 3 {
+		if number(t, pool, note) != 0 || number(t, pool, history) != 4 {
 			t.Fatal("interrupted DDL or history was committed")
 		}
 	})
 	t.Run("failed-script-and-forward-upgrade", func(t *testing.T) {
 		runCLI(t, command(t, dsn, "early-commit", "broken-script"), 1, "0002_add_note.sql")
-		if number(t, pool, note) != 0 || number(t, pool, history) != 3 {
+		if number(t, pool, note) != 0 || number(t, pool, history) != 4 {
 			t.Fatal("script committed DDL separately from its history")
 		}
 		execSQL(t, pool, "INSERT INTO fixture_catalog.entries(code) VALUES ('migration-0002')")
 		runCLI(t, command(t, dsn, "current", "failure"), 1, "0002_add_note.sql", "23505")
-		if number(t, pool, note) != 0 || number(t, pool, history) != 3 {
+		if number(t, pool, note) != 0 || number(t, pool, history) != 4 {
 			t.Fatal("failed DDL or history was committed")
 		}
 		execSQL(t, pool, "DELETE FROM fixture_catalog.entries WHERE code='migration-0002'")
@@ -343,7 +353,7 @@ func TestPostgresAcceptance(t *testing.T) {
 		runCLI(t, command(t, dsn, "current", "resume"), 0, "applied=0")
 		runCLI(t, command(t, dsn, "current", "check", "--check"), 0, "fixture-catalog=2")
 		runCLI(t, command(t, dsn, "initial", "older"), 1, "fixture-catalog current=2 expected=1", "unexpected applied version 2")
-		if number(t, pool, note) != 1 || number(t, pool, history) != 4 || number(t, pool, stored) != 1 {
+		if number(t, pool, note) != 1 || number(t, pool, history) != 5 || number(t, pool, stored) != 1 {
 			t.Fatal("incorrect upgraded state")
 		}
 	})

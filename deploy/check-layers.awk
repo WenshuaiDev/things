@@ -3,7 +3,7 @@ index($1, prefix) == 1 && index($2, prefix) == 1 {
     split(substr($1, length(prefix) + 1), source, "/")
     split(substr($2, length(prefix) + 1), target, "/")
 
-    if (source[1] == "modules" && target[1] == "kernel" && $2 != prefix "kernel/buildinfo") {
+    if (source[1] == "modules" && target[1] == "kernel" && $2 != prefix "kernel/buildinfo" && $2 != prefix "kernel/module") {
         print "Module imports a private kernel package: " $1 " -> " $2 > "/dev/stderr"
         failed = 1
     }

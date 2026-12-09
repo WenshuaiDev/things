@@ -11,11 +11,11 @@ import (
 
 	"github.com/WenshuaiDev/things/internal/infra/clickhouse"
 	"github.com/WenshuaiDev/things/internal/infra/postgres"
-	"github.com/WenshuaiDev/things/internal/infra/postgres/migrate"
 	"github.com/WenshuaiDev/things/internal/infra/rabbitmq"
+	"github.com/WenshuaiDev/things/internal/kernel/registry"
 )
 
-func runMigrate(args []string, stdout, stderr io.Writer, modules []migrate.Module) int {
+func runMigrate(args []string, stdout, stderr io.Writer, assembly *registry.Assembly) int {
 	flags := flag.NewFlagSet("platform migrate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	check := flags.Bool("check", false, "check installed schemas or messaging topology without writing")
@@ -35,11 +35,7 @@ func runMigrate(args []string, stdout, stderr io.Writer, modules []migrate.Modul
 	var err error
 	switch *store {
 	case "postgres":
-		var plan *migrate.Plan
-		plan, err = migrate.New(modules...)
-		if err == nil {
-			err = migrateDatabase(ctx, plan, *check, stdout)
-		}
+		err = migrateDatabase(ctx, assembly, *check, stdout)
 	case "rabbitmq":
 		err = migrateRabbitMQ(ctx, *check, stdout)
 	case "clickhouse":
@@ -71,7 +67,8 @@ func migrateClickHouse(ctx context.Context, check bool, stdout io.Writer) error 
 	return nil
 }
 
-func migrateDatabase(ctx context.Context, plan *migrate.Plan, check bool, stdout io.Writer) error {
+func migrateDatabase(ctx context.Context, assembly *registry.Assembly, check bool, stdout io.Writer) error {
+	plan := assembly.Migrations()
 	cfg, err := postgres.ConfigFor("migrate")
 	if err != nil {
 		return err
@@ -85,10 +82,16 @@ func migrateDatabase(ctx context.Context, plan *migrate.Plan, check bool, stdout
 		if err := plan.Check(ctx, db.SQL()); err != nil {
 			return err
 		}
+		if _, err := assembly.Open(ctx, db, registry.Conditions{}); err != nil {
+			return err
+		}
 		fmt.Fprintf(stdout, "schema matches: %s\n", plan.Versions())
 		return nil
 	}
 	count, err := plan.Apply(ctx, db.SQL())
+	if err == nil {
+		err = assembly.Install(ctx, db)
+	}
 	if err != nil {
 		return fmt.Errorf("applied=%d: %w", count, err)
 	}
