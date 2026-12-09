@@ -360,7 +360,7 @@ gh run view "$run" --repo "$repo" --log
 
 正式模块在自己的目录中保存 `module.json`，登记 `id`、`version`、`required`、`schema` 和 `dependencies`。模块把这份文件与 `migrations/*.sql` 一起嵌入程序，通过 `module.MustLoad` 得到声明，再绑定服务、任务和贡献。加入装配时把模块接入完整声明测试，核对编译后的字段及实际嵌入的 SQL。[项目与台账声明](internal/kernel/projectregistry/module.json) · [可选模块装配](internal/modules/example/descriptor.go) · [声明一致性测试](cmd/platform/source_manifest_test.go)
 
-裁剪构建在临时副本中拿掉整个 `internal/modules/`，使用 `things_required` 标签编译同一个入口，并测试其余全部 Go 包。启动后从 TypeScript HTTP 和 Python gRPC 客户端读取版本，并核验示例接口缺席。默认的 `./dev test` 运行含示例模块的完整装配。客户现场按授权启用同一发行制品中的业务模块。
+裁剪构建在临时副本中拿掉整个 `internal/modules/`，使用 `things_required` 标签编译同一个入口，并测试其余全部 Go 包。启动后从 TypeScript HTTP 和 Python gRPC 客户端读取版本，并核验示例接口缺席。默认的 `./dev test` 运行含示例模块的完整装配。客户现场按授权启用同一发行制品中的业务模块。[T1.3.3 验收记录](docs/acceptance/2026-12-09-t1.3.3.md)
 
 ## 用样板创建测试模块
 
