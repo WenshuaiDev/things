@@ -119,5 +119,17 @@ SQL
     start_services postgres
     observe all
     for name in api pipeline worker combined background gateway; do stop_role "$name"; done
-    run_tool -e THINGS_TEST_ROLE_CONFIG=/work/role-test/core.yaml "$image" ./postgres.test -test.run '^TestWorkerBindings$' -test.v -test.timeout=40s
+    # This principal can inspect existing queues but initially cannot consume.
+    reader="$vhost-receiver"
+    reader_pass=$(random_token)
+    resources='^things\.(task|sub)\..+$'
+    compose exec -T rabbit rabbitmqctl add_user "$reader" "$reader_pass" >/dev/null
+    compose exec -T rabbit rabbitmqctl set_permissions -p "$vhost" "$reader" "$resources" '^$' '^$' >/dev/null
+    THINGS_TEST_RECEIVER_AMQP="amqp://$reader:$reader_pass@rabbit:5672/$vhost"
+    export THINGS_TEST_RECEIVER_AMQP
+    observer=$(tool_container run -d -e THINGS_TEST_ROLE_CONFIG=/work/role-test/core.yaml -e THINGS_TEST_RECEIVER_AMQP \
+        "$image" ./postgres.test -test.run '^TestWorkerBindings$' -test.v -test.timeout=45s)
+    if ! await_marker roles-read-denied; then docker logs "$observer" >&2; return 1; fi
+    compose exec -T rabbit rabbitmqctl set_permissions -p "$vhost" "$reader" "$resources" '^$' "$resources" >/dev/null
+    finish_observer
 )

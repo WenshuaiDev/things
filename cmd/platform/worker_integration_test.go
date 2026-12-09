@@ -24,7 +24,7 @@ func TestWorkerBindings(t *testing.T) {
 	if path == "" {
 		t.Skip("runs in ./dev test-roles with the four real middleware services")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 	defer cancel()
 	db := openTestDB(t, os.Getenv("THINGS_POSTGRES_DSN"))
 	// Only the fixture installer gets this credential. The worker loads the
@@ -78,15 +78,19 @@ func TestWorkerBindings(t *testing.T) {
 		p.start(50*time.Millisecond, 2*time.Second)
 		stop := sync.OnceFunc(func() { p.drain(time.Second); p.close() })
 		t.Cleanup(stop)
+		return r, stop
+	}
+	awaitReady := func(r *role) {
+		t.Helper()
 		for !r.status().Ready {
 			if ctx.Err() != nil {
 				t.Fatalf("worker: %+v", r.status())
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		return r, stop
 	}
-	_, stop := start(registry.Conditions{})
+	disabled, stop := start(registry.Conditions{})
+	awaitReady(disabled)
 	if err := queues.Enqueue(ctx, task, messaging.Message{ID: "fixture-task", Body: []byte("P01")}, time.Time{}); err != nil {
 		stop()
 		t.Fatal(err)
@@ -115,7 +119,28 @@ func TestWorkerBindings(t *testing.T) {
 		}
 	}
 	stop()
+	o.settings["rabbitmq_amqp_url"] = os.Getenv("THINGS_TEST_RECEIVER_AMQP")
 	active, stop := start(registry.Conditions{ValidLicense: true, Granted: map[string]bool{"example": true}, Ready: map[string]bool{"example-runner": true, "catalog-runtime": true}})
+	for {
+		s := active.status()
+		if !s.Ready && s.Dependencies["rabbitmq_amqp"].Up && s.Dependencies["task_consumer."+task].Failures > 0 && s.Dependencies["event_consumer."+subscription].Failures > 0 {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("inspectable queues with denied consumers: %+v", s)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for _, name := range []string{"things.task." + task, "things.sub." + subscription} {
+		state, err := ch.QueueInspect(name)
+		if err != nil || state.Messages != 1 || state.Consumers != 0 {
+			t.Fatalf("read-denied queue %s: %+v %v", name, state, err)
+		}
+	}
+	if err := os.WriteFile("/work/roles-read-denied", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	awaitReady(active) // The external broker operator grants read permission.
 	for range 2 {
 		select {
 		case value := <-handled:
@@ -180,5 +205,5 @@ func TestWorkerBindings(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
-	t.Log("unauthorized: 2 retained, 0 consumers; authorized: task and event acknowledged; missing queue: unready, restored: ready; drained: 0 queued, 0 consumers")
+	t.Log("module disabled or broker read denied: 2 retained, 0 consumers; read granted: ready, task and event acknowledged; missing queue: unready, restored: ready; drained: 0 queued, 0 consumers")
 }

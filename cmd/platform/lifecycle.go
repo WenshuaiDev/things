@@ -116,24 +116,31 @@ func (r *role) observe(ctx context.Context, d dependency, interval, timeout time
 		if ctx.Err() != nil {
 			return
 		}
-		r.mu.Lock()
-		previous := r.states[d.name]
-		next := dependencyState{Required: !d.optional, Up: err == nil, Failures: previous.Failures}
+		reason := ""
 		if err != nil {
-			next.Reason = err.Error()
-			next.Failures++
+			reason = err.Error()
 		}
-		r.states[d.name] = next
-		r.syncHealthLocked()
-		r.mu.Unlock()
-		if next.Up != previous.Up || next.Reason != previous.Reason {
-			r.log.Info("dependency changed", "dependency", d.name, "up", next.Up, "reason", next.Reason)
-		}
+		r.setDependency(d.name, !d.optional, err == nil, reason, err != nil)
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(interval):
 		}
+	}
+}
+
+func (r *role) setDependency(name string, required, up bool, reason string, failed bool) {
+	r.mu.Lock()
+	prev := r.states[name]
+	next := dependencyState{Required: required, Up: up, Reason: reason, Failures: prev.Failures}
+	if failed {
+		next.Failures++
+	}
+	r.states[name] = next
+	r.syncHealthLocked()
+	r.mu.Unlock()
+	if prev.Required != required || prev.Up != up || prev.Reason != reason {
+		r.log.Info("dependency changed", "dependency", name, "required", required, "up", up, "reason", reason)
 	}
 }
 

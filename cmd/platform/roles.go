@@ -140,6 +140,7 @@ func (r *role) configure(o startOptions, assembly *registry.Assembly, conditions
 			closeDB := r.closeResources
 			r.closeResources = func() { _ = queues.Close(); closeDB() }
 			for _, binding := range bindings {
+				r.states[receiverName(binding)] = dependencyState{Required: true, Reason: "waiting for installed worker bindings"}
 				r.consumers = append(r.consumers, func(ctx context.Context) { r.consume(ctx, queues, binding, o.interval) })
 			}
 		}

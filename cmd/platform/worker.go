@@ -17,11 +17,31 @@ type workerQueues interface {
 	Events(context.Context, string) (messaging.Receiver, error)
 }
 
-func (r *role) canReceive(b registry.WorkerBinding) bool {
+func receiverName(b registry.WorkerBinding) string {
+	if b.Event == "" {
+		return "task_consumer." + b.ID
+	}
+	return "event_consumer." + b.ID
+}
+
+// The receiver itself is part of readiness. Its prerequisites exclude other
+// receivers, so all eligible subscriptions can establish a session independently.
+func (r *role) mayOpenReceiver(b registry.WorkerBinding) (required, open bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	index := r.index.Load()
-	return r.readyLocked() && index != nil && index.AllowsWork(b)
+	if index == nil {
+		return true, false
+	}
+	if !index.AllowsWork(b) {
+		return false, false
+	}
+	for _, d := range r.checks {
+		if !d.optional && !r.states[d.name].Up {
+			return true, false
+		}
+	}
+	return true, !r.draining
 }
 
 func (r *role) consume(ctx context.Context, queues workerQueues, b registry.WorkerBinding, interval time.Duration) {
@@ -29,15 +49,25 @@ func (r *role) consume(ctx context.Context, queues workerQueues, b registry.Work
 	if b.Event != "" {
 		open = queues.Events
 	}
+	name := receiverName(b)
 	for ctx.Err() == nil {
-		if r.canReceive(b) {
+		required, connect := r.mayOpenReceiver(b)
+		switch {
+		case !required:
+			r.setDependency(name, false, false, "module operation disabled", false)
+		case !connect:
+			r.setDependency(name, true, false, "waiting for worker dependencies", false)
+		default:
 			receiver, err := open(ctx, b.ID)
 			if err == nil {
+				r.setDependency(name, true, true, "", false)
 				err = r.receiveWork(ctx, receiver, b, interval)
 				_ = receiver.Close() // return any unacknowledged delivery
 			}
 			if err != nil && ctx.Err() == nil && !errors.Is(err, errNotReady) {
-				r.log.Warn("worker receiver unavailable", "binding", b.ID, "event", b.Event)
+				r.setDependency(name, true, false, "AMQP consumer registration or session unavailable", true)
+			} else {
+				r.setDependency(name, true, false, "receiver stopped", false)
 			}
 		}
 		select {
@@ -49,7 +79,21 @@ func (r *role) consume(ctx context.Context, queues workerQueues, b registry.Work
 }
 
 func (r *role) receiveWork(ctx context.Context, receiver messaging.Receiver, b registry.WorkerBinding, interval time.Duration) error {
-	for ctx.Err() == nil && r.canReceive(b) {
+	for ctx.Err() == nil {
+		if _, connect := r.mayOpenReceiver(b); !connect {
+			return nil
+		}
+		r.mu.Lock()
+		ready := r.readyLocked()
+		r.mu.Unlock()
+		if !ready {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(interval):
+				continue
+			}
+		}
 		// Recheck idle queues too when the database, cache or module loses readiness.
 		poll, cancel := context.WithTimeout(ctx, interval)
 		d, err := receiver.Next(poll)
