@@ -80,6 +80,15 @@ services:
       timeout: 3s
       retries: 40
 
+  dev-files:
+    profiles: [dev-files]
+    image: ${THINGS_VALKEY_IMAGE:?}
+    network_mode: none
+    entrypoint: [sh, /init-dev-files.sh]
+    volumes:
+      - object-data:/files
+      - ./init-dev-files.sh:/init-dev-files.sh:ro
+
   keeper1:
     <<: *keeper
     environment: { KEEPER_ID: "1" }
@@ -110,3 +119,4 @@ volumes:
   postgres-data:
   clickhouse-data:
   rabbit-data:
+  object-data:

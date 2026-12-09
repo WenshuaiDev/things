@@ -1,4 +1,5 @@
 # Host-side helpers shared by the persistent developer stack and disposable tests.
+. ./deploy/checkout.sh
 . ./deploy/middleware-images.sh
 . ./deploy/offline/image.sh
 umask 077
@@ -96,16 +97,15 @@ prepare_compiler() {
     verify_inputs
 }
 
-compile_tools() {
+compile_tools() (
     # One offline module and compiler cache per invocation, shared by all requested suites.
-    docker run --rm --pull never --network none --user "$(id -u):$(id -g)" \
-        -v "$PWD:/src:ro" -v "$work:/out" -w /src -e CGO_ENABLED=0 -e GOTOOLCHAIN=local \
+    run_in_checkout --pull never --network none -v "$PWD:$PWD:ro" -v "$work:/out" \
         -e GOTELEMETRY=off -e GOSUMDB=off -e GOVCS='*:off' -e GOPROXY=file:///inputs/go \
         -e GOCACHE=/tmp/build -e GOPATH=/tmp/go "$image" sh -eu -c '
             for suite do
                 tags=${suite}_integration
                 case "$suite" in
-                    platform) go build -mod=readonly -buildvcs=false -trimpath -o /out/platform ./cmd/platform; continue ;;
+                    platform) bash deploy/dev.sh build-binary /out/platform; continue ;;
                     postgres) pkg=./cmd/platform ;;
                     clickhouse) pkg=./internal/infra/timeseries ;;
                     rabbitmq) pkg=./internal/infra/rabbitmq ;;
@@ -115,7 +115,7 @@ compile_tools() {
                 go test -mod=readonly -buildvcs=false -tags "$tags" -c -o "/out/$suite.test" "$pkg"
             done
         ' sh "$@"
-}
+)
 
 postgres_url() { printf 'postgresql://things_owner:%s@postgres/%s?sslmode=disable' "$THINGS_OWNER_PASSWORD" "$1"; }
 clickhouse_url() { printf 'clickhouse://things:%s@%s/%s' "$THINGS_CLICKHOUSE_PASSWORD" "$1" "$THINGS_DATABASE"; }

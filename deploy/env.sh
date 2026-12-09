@@ -24,7 +24,29 @@ case "$digest" in ''|*[!a-f0-9]*) echo 'Invalid checkout digest' >&2; exit 1 ;; 
 [ "${#digest}" = 64 ] || { echo 'Incomplete checkout digest' >&2; exit 1; }
 project=$(printf 'things-dev-%.24s' "$digest")
 work="$PWD/.bin/dev-env"
+file_volume=${project}_object-data
 THINGS_DATABASE=things
+
+check_file_volume() {
+    owner=$(docker volume inspect --format '{{index .Labels "com.docker.compose.project"}}' "$file_volume") &&
+        [ "$owner" = "$project" ] && return 0
+    echo "Expected checkout-owned object volume $file_volume. Restore it or use ./dev env reset." >&2
+    return 1
+}
+
+prepare_dev_files() {
+    if [ -f "$work/file-volume-ready" ]; then check_file_volume; return; fi
+    # Old tools have the host directory mounted and can still write to it.
+    helpers=$(docker ps -aq --filter "label=io.things.tool-project=$project")
+    if [ -n "$helpers" ]; then
+        echo 'Stop developer tools for this checkout and run ./dev env up again to import its files.' >&2
+        return 1
+    fi
+    existing=$(docker volume ls -q --filter "name=^${file_volume}$")
+    if [ -n "$existing" ]; then check_file_volume; fi
+    compose run --rm --no-deps --pull missing -T -v "$work/objects:/legacy:ro" dev-files "$(id -u)" "$(id -g)"
+    touch "$work/file-volume-ready"
+}
 
 if [ "$action" = reset ] || [ "$action" = destroy ]; then
     # Compose interpolates the model for down. It needs no live credentials to remove this project.
@@ -64,19 +86,24 @@ export THINGS_POSTGRES_DSN THINGS_CLICKHOUSE_DSN THINGS_RABBITMQ_CONFIG_FILE
 case "$action" in
     up)
         compile_tools platform
+        prepare_dev_files
         start_services postgres clickhouse rabbit valkey
         for store in postgres clickhouse rabbitmq; do
             run_tool "$image" ./platform migrate --store "$store"
             run_tool "$image" ./platform migrate --store "$store" --check
         done
-        printf 'Ready: project=%s network=%s_default files=%s/objects\n' "$project" "$project" "$work"
+        printf 'Ready: project=%s network=%s_default files=/work/objects volume=%s\n' "$project" "$project" "$file_volume"
         ;;
     exec) compose exec -T "$@" ;;
     run)
+        [ -f "$work/file-volume-ready" ] || { echo 'Run ./dev env up to initialize the object volume.' >&2; exit 1; }
+        check_file_volume
         prepare_compiler >&2
         THINGS_VALKEY_URL="valkey://:$THINGS_VALKEY_PASSWORD@valkey:6379"
         export THINGS_VALKEY_URL
-        tool_container create --rm -i -v "$PWD:/src:ro" -w /src -e THINGS_VALKEY_URL -e THINGS_FILE_ROOT=/work/objects "$image" "$@"
+        tool_container create --rm -i -v "$PWD:/src:ro" -w /src \
+            --mount "type=volume,src=$file_volume,dst=/work/objects,volume-subpath=objects,volume-nocopy" \
+            -e THINGS_VALKEY_URL -e THINGS_FILE_ROOT=/work/objects "$image" "$@"
         ;;
     migrate)
         prepare_compiler >&2

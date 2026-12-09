@@ -4,7 +4,7 @@ set -euo pipefail
 binary="$PWD/.bin/platform"
 module=$(go list -m)
 
-build() {
+build_binary() {
     version=$(<VERSION)
     local number='(0|[1-9][0-9]*)' suffix='[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*'
     local pattern="^$number\.$number\.$number(-$suffix)?(\+$suffix)?$"
@@ -18,10 +18,14 @@ build() {
         revision="$revision-dirty"
     fi
     local pkg="$module/internal/kernel/buildinfo"
-    mkdir -p .bin
     go build -mod=readonly -buildvcs=false -trimpath \
         -ldflags="-X $pkg.version=$version -X $pkg.commit=$revision" \
-        -o "$binary" ./cmd/platform
+        -o "$1" ./cmd/platform
+}
+
+build() {
+    mkdir -p .bin
+    build_binary "$binary"
     python3 deploy/offline/sbom.py "$binary" "$version" "$revision" .bin/sbom.cdx.json
     printf 'Built .bin/platform and its SBOM (%s, %s)\n' "$version" "$revision"
 }
@@ -70,6 +74,12 @@ verify_binary() {
     fi
     printf '%s\nVerified static ELF and build identity.\n' "$actual"
 }
+
+# The middleware test compiler supplies its own writable output directory.
+if [[ $# -eq 2 && $1 == build-binary ]]; then
+    build_binary "$2"
+    exit
+fi
 
 if [[ $# -eq 1 ]]; then
     case "$1" in

@@ -60,7 +60,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 ## 从干净检出启动开发环境
 
-在仓库根目录执行下列命令。宿主需要可运行 Linux 容器的 Docker、带 `--wait` 的 Compose 以及系统命令。Linux 使用 `flock`，macOS 使用 `lockf`。首次启动会按本机架构准备构建输入、拉取四个摘要锁定的镜像。预先载入这些镜像和构建输入后可以断网复跑。Go 编译在无网络的容器中执行。
+在仓库根目录执行下列命令。宿主需要支持 Linux 容器和 `volume-subpath` 挂载的 Docker、带 `--wait` 的 Compose 以及系统命令。Linux 使用 `flock`，macOS 使用 `lockf`。首次启动会按本机架构准备构建输入、拉取四个摘要锁定的镜像。预先载入这些镜像和构建输入后可以断网复跑。Go 编译在无网络的容器中执行。
 
 ```sh
 ./dev env up
@@ -73,15 +73,18 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 `up` 等待 PostgreSQL、ClickHouse、RabbitMQ、Valkey 就绪，使用实际平台程序初始化业务库、标量时序表和消息拓扑。看到三个 `matches` 核验结果及 `Ready` 行即可开始开发。Valkey 应返回 `PONG`。全套集成测试输出各组件的镜像、用例及结果，退出码为零表示全部通过。集成测试也可以从干净检出直接运行。
 
-服务只在该检出的 Docker 内网上监听。用下列命令通过真实账号查询两个数据库，或在同网的容器中运行自己的 Linux 程序。容器中的 `/src` 是只读源码，`/work/objects` 是可写的本地文件目录。`env run` 提供 `THINGS_POSTGRES_DSN`、`THINGS_CLICKHOUSE_DSN`、`THINGS_RABBITMQ_CONFIG_FILE`、`THINGS_VALKEY_URL` 和 `THINGS_FILE_ROOT`，应用可以从中读取连接配置。
+服务只在该检出的 Docker 内网上监听。容器中的 `/src` 是只读源码。`THINGS_FILE_ROOT` 指向 `/work/objects`，由当前检出独享的 Linux 数据卷承载。macOS 默认文件系统上的检出也可分别保存 `samples/A` 和 `samples/a`。`env run` 另提供 `THINGS_POSTGRES_DSN`、`THINGS_CLICKHOUSE_DSN`、`THINGS_RABBITMQ_CONFIG_FILE`、`THINGS_VALKEY_URL`。用下列命令查看本次 `up` 构建的版本、查询数据库或运行维护命令。
 
 ```sh
+./dev env run /work/platform version
 ./dev env exec postgres sh -ec 'PGPASSWORD="$THINGS_OWNER_PASSWORD" psql -X -h 127.0.0.1 -U things_owner -d "$POSTGRES_DB" -c "SELECT current_user"'
 ./dev env exec clickhouse sh -ec 'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --database "$CLICKHOUSE_DB" --query "SELECT currentDatabase()"'
 ./dev env run /work/platform migrate --store postgres --check
 ```
 
-同一检出重复执行 `./dev env up` 会复用凭据和数据卷，并以当前源码复核迁移。PostgreSQL、ClickHouse 和 RabbitMQ 各有专属卷。Valkey 的内容随容器重建而清空。私有凭据、消息角色配置和本地文件保存在已被 Git 忽略的 `.bin/dev-env/`。清理前保留需要的数据。执行 `./dev env reset` 会清空该检出的卷和文件目录，再建好初始环境。执行 `./dev env destroy` 会删除该项目的容器、网络、卷及上述本地目录。
+同一检出重复执行 `./dev env up` 会复用凭据和数据卷，并以当前源码重建程序、复核迁移。开发和发行程序共用版本注入，干净检出显示 `VERSION` 和完整提交号，工作区有改动时提交号带 `-dirty`。PostgreSQL、ClickHouse、RabbitMQ 和文件对象各有专属卷。Valkey 的内容随容器重建而清空。私有凭据和消息角色配置保存在已被 Git 忽略的 `.bin/dev-env/`。
+
+已有开发环境升级时，先结束该检出的长驻开发工具，再运行 `./dev env up`。首次启动将旧 `.bin/dev-env/objects/` 中的内容复制到新卷，完整复制后才启用。旧目录保留作升级前的备份。之后通过 `env run` 访问当前文件，例如 `./dev env run sh -c 'ls -la "$THINGS_FILE_ROOT"'`。重复启动会保留卷里的新增、修改和删除。清理前备份所需数据。`./dev env reset` 会清空该检出的卷和本地状态，再建好初始环境。`./dev env destroy` 会删除该项目的容器、网络、卷及上述本地目录。
 
 `reset` 和 `destroy` 会终止这个检出通过 `env run` 或 `env migrate` 启动的程序。若仍有容器占用项目的网络或卷，命令会报出剩余资源，保留本地目录供处理。解除占用后可再次执行清理。
 
