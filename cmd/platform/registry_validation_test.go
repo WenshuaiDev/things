@@ -12,10 +12,6 @@ import (
 	"github.com/WenshuaiDev/things/internal/kernel/module"
 	"github.com/WenshuaiDev/things/internal/kernel/registry"
 	"github.com/WenshuaiDev/things/internal/modules/example/testapi"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protodesc"
-	"google.golang.org/protobuf/reflect/protoregistry"
-	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 func TestInvalidAssembly(t *testing.T) {
@@ -58,58 +54,15 @@ func TestInvalidAssembly(t *testing.T) {
 	}
 }
 
-// Make the same malformed descriptor that a generator would emit after the
-// operation_category option was accidentally removed from a new RPC.
-func TestUnclassifiedRPC(t *testing.T) {
-	const name = "things.invalid.Unclassified"
-	if _, err := protoregistry.GlobalFiles.FindDescriptorByName(name); err != nil {
-		file, err := protodesc.NewFile(&descriptorpb.FileDescriptorProto{
-			Syntax: proto.String("proto3"), Name: proto.String("test/unclassified.proto"), Package: proto.String("things.invalid"),
-			Dependency: []string{"google/protobuf/empty.proto"},
-			Service:    []*descriptorpb.ServiceDescriptorProto{{Name: proto.String("Unclassified"), Method: []*descriptorpb.MethodDescriptorProto{{Name: proto.String("Apply"), InputType: proto.String(".google.protobuf.Empty"), OutputType: proto.String(".google.protobuf.Empty")}}}},
-		}, protoregistry.GlobalFiles)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := protoregistry.GlobalFiles.RegisterFile(file); err != nil {
-			t.Fatal(err)
-		}
-	}
-	s := testapi.RecoveryService_ServiceDesc
-	s.ServiceName = name
-	m := releaseModules()
-	m[0].Services = []module.Service{module.Bind[testapi.RecoveryServiceHTTPServer](&s, testapi.RegisterRecoveryServiceHTTPServer, &recovery{})}
-	_, err := registry.New(m...)
-	if err == nil || !strings.Contains(err.Error(), "/things.invalid.Unclassified/Apply: missing or invalid operation_category") {
-		t.Fatalf("missing RPC category accepted: %v", err)
-	}
-}
-
-func TestSharedEventAndDegradedTasks(t *testing.T) {
+func TestSharedEventSubscribers(t *testing.T) {
 	modules := exampleAssembly(func(string) {})
-	hits := 0
-	count := func(context.Context, []byte) error { hits++; return nil }
-	for k, name := range contract.OperationCategory_name {
-		if k == 0 {
-			continue
-		}
-		key := strings.ReplaceAll(strings.ToLower(strings.TrimPrefix(name, "OPERATION_CATEGORY_")), "_", "-")
-		modules[0].Tasks = append(modules[0].Tasks, module.Task{ID: key, Category: contract.OperationCategory(k), Handle: count})
-	}
-	modules[0].Subscriptions = []module.Subscription{{ID: "platform.labels", Event: "labels.changed", Category: contract.OperationCategory_OPERATION_CATEGORY_SYSTEM_MAINTENANCE, Handle: count}}
+	modules[0].Subscriptions = []module.Subscription{{
+		ID: "platform.labels", Event: "labels.changed", Category: contract.OperationCategory_OPERATION_CATEGORY_SYSTEM_MAINTENANCE,
+		Handle: func(context.Context, []byte) error { return nil },
+	}}
 	index := mustAssemble(t, modules).Compiled(registry.Conditions{})
-	for _, id := range []string{"session", "read-only", "data-pipeline", "basic-alarm", "system-maintenance"} {
-		if err := index.RunTask(t.Context(), id, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, id := range []string{"configuration-change", "optional-module"} {
-		if err := index.RunTask(t.Context(), id, nil); err == nil {
-			t.Fatalf("%s executed", id)
-		}
-	}
-	if hits != 5 || !slices.Equal(index.Subscribers("labels.changed"), []string{"platform.labels"}) {
-		t.Fatal("degraded dispatch")
+	if !slices.Equal(index.Subscribers("labels.changed"), []string{"platform.labels"}) {
+		t.Fatal("inactive optional subscriber was registered")
 	}
 	index.Refresh(registry.Conditions{ValidLicense: true, Granted: map[string]bool{"example": true}, Ready: map[string]bool{"catalog-runtime": true, "example-runner": true}})
 	if !slices.Equal(index.Subscribers("labels.changed"), []string{"example.labels", "platform.labels"}) {

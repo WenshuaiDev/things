@@ -21,10 +21,11 @@ export GOWORK=off
 mv internal/modules "$work/optional"
 (
     export GOFLAGS="-mod=readonly -tags=things_required"
-    python3 deploy/boundaries.py
+    python3 deploy/boundaries.py --required-only
     mkdir -p .bin
     bash deploy/dev.sh build-binary .bin/platform "$source_root"
     go test -count=1 ./...
+    go test -c -tags=things_required,postgres_integration -o "$work/postgres.test" ./cmd/platform
     python3 deploy/interop.py --required-only
 )
 mv "$work/optional" internal/modules
@@ -80,8 +81,17 @@ SET LOCAL search_path TO 'example, public';
 SQL
 reject "$migration:1: kernel schema platform references optional schema example"
 cat > "$migration" <<'SQL'
+DO $body$
+BEGIN
+    EXECUTE $ddl$CREATE TABLE platform.boundary_source (id integer REFERENCES example.boundary_target(id))$ddl$;
+END;
+$body$;
+SQL
+reject "$migration:3: kernel schema platform references optional schema example"
+cat > "$migration" <<'SQL'
 -- Mentioning example.boundary_target in commentary does not create a dependency.
 /* nested /* example.fake */ comment */ SELECT 'example.boundary_target';
+SELECT $description$example.boundary_target$description$;
 SELECT kind FROM platform.registry_entries;
 SQL
 python3 deploy/boundaries.py
@@ -103,7 +113,10 @@ import (
 var files embed.FS
 func Descriptor() module.Descriptor { return module.MustLoad(files) }
 GO
-echo 'CREATE SCHEMA peer_owned;' > "$peer/migrations/0001_schema.sql"
+echo 'CREATE SCHEMA peer_owned; CREATE TABLE peer_owned.boundary_target (id integer PRIMARY KEY);' > "$peer/migrations/0001_schema.sql"
+echo 'CREATE TABLE platform.boundary_source (id integer REFERENCES peer_owned.boundary_target(id));' > "$migration"
+reject "$migration:1: kernel schema platform references optional schema peer_owned (peer-probe)"
+rm "$migration"
 probe_import internal/boundaryprobe boundaryprobe "$module/$peer"
 probe_import internal/kernel/buildinfo buildinfo "$module/internal/boundaryprobe"
 reject "internal/kernel/buildinfo -> internal/boundaryprobe -> $peer"

@@ -1,5 +1,6 @@
 """Check compiled package imports and PostgreSQL schema ownership, without a running platform."""
 
+import argparse
 from collections import deque
 from dataclasses import dataclass
 import json
@@ -36,9 +37,17 @@ def declarations():
                 spec = json.loads(file.read_text())
             except json.JSONDecodeError as exc:
                 raise Violation(f"{file}:{exc.lineno}: {exc.msg}") from exc
-            m = Module(spec["id"], spec["schema"], spec["required"], spec.get("dependencies", []), directory)
-            if not m.id or not m.schema or m.required is not (area.name == "kernel"):
-                raise Violation(f"{file}: invalid identity, schema or required flag for {area}")
+            if not isinstance(spec, dict):
+                raise Violation(f"{file}: expected a module declaration object")
+            for key in ("id", "version", "schema"):
+                if not isinstance(spec.get(key), str) or not spec[key]:
+                    raise Violation(f"{file}: expected a non-empty string for {key}")
+            if spec.get("required") is not (area.name == "kernel"):
+                raise Violation(f"{file}: invalid required flag for {area}")
+            deps = spec.get("dependencies", [])
+            if not isinstance(deps, list) or not all(isinstance(d, str) and d for d in deps):
+                raise Violation(f"{file}: expected a list of module IDs for dependencies")
+            m = Module(spec["id"], spec["schema"], spec["required"], deps, directory)
             if m.id in modules or m.schema in owners:
                 raise Violation(f"{file}: duplicate module ID {m.id} or schema {m.schema}")
             modules[m.id] = m
@@ -124,7 +133,7 @@ def check_layers(source, imports):
             raise Violation(f"Invalid layer import: {source} -> {dep}")
 
 
-def check_imports(graph, local, modules):
+def check_imports(graph, local, modules, required_only):
     by_directory = {m.directory.as_posix(): m for m in modules.values()}
     for root in sorted(local):
         check_layers(root, graph[root])
@@ -146,7 +155,10 @@ def check_imports(graph, local, modules):
 
             # A declared peer or a public API owns its own outgoing edges.
             check_reachable(graph, root, module_rule, lambda p: p in PUBLIC_KERNEL or optional_owner(p) not in (None, owner))
-    check_reachable(graph, "cmd/platform", lambda _, p: "Release links the test example" if optional_owner(p) == "internal/modules/example" else None)
+    if required_only:
+        check_reachable(graph, "cmd/platform", lambda _, p: "Required-only release links an optional module" if within(p, "internal/modules") else None)
+    else:
+        check_reachable(graph, "cmd/platform", lambda _, p: "Release links the test example" if optional_owner(p) == "internal/modules/example" else None)
 
 
 # Keep PostgreSQL identifiers intact, including quoted names and whitespace around dots.
@@ -155,7 +167,7 @@ SQL_TOKENS = re.compile(r"""--[^\n]*|/\*|'(?:''|[^'])*'|"(?:""|[^"])*"|\$(?:[^\W
 BLOCK_DELIMITERS = re.compile(r"/\*|\*/")
 
 
-def sql_tokens(sql, start=0):
+def sql_tokens(sql):
     pos = 0
     while match := SQL_TOKENS.search(sql, pos):
         token = match.group()
@@ -176,24 +188,37 @@ def sql_tokens(sql, start=0):
             end = sql.find(token, pos)
             if end < 0:
                 raise Violation("unterminated SQL dollar quote")
-            yield from sql_tokens(sql[pos:end], start + pos)
             pos = end + len(token)
-            continue
-        yield token, start + match.start()
+            token = sql[match.start():pos]
+        yield token, match.start()
 
 
 def sql_references(sql, schemas):
     tokens = list(sql_tokens(sql))
     words = [token.lower() for token, _ in tokens]
     schema_context = False
+    statement = []
     for i, (token, offset) in enumerate(tokens):
         word = words[i]
         if token == ";":
             schema_context = False
+            statement.clear()
+            continue
+        statement.append(word)
         if word in ("schema", "search_path") or word == "'search_path'":
             schema_context = True
-        if token.startswith("'"):
-            literal = token[1:-1].replace("''", "'")
+        if token.startswith("'") or (token.startswith("$") and len(token) > 1):
+            quoted = token.startswith("'")
+            width = 1 if quoted else token.index("$", 1) + 1
+            literal = token[width:-width]
+            if quoted:
+                literal = literal.replace("''", "'")
+            previous = words[i - 1] if i else ""
+            routine = previous == "as" and statement[0] == "create" and ("function" in statement or "procedure" in statement)
+            if statement[0] == "do" or previous == "execute" or routine:
+                for ident, inner in sql_references(literal, schemas):
+                    yield ident, offset if quoted else offset + width + inner
+                continue
             # PostgreSQL accepts strings for search paths and relation lookups.
             # Ordinary text values and comments do not identify a relation.
             cast = words[i + 1:i + 6]
@@ -204,9 +229,6 @@ def sql_references(sql, schemas):
                     ident = match[1].replace('""', '"') if match[1] is not None else match[2].lower()
                     if ident in schemas:
                         yield ident, offset
-            elif i and words[i - 1] == "execute":
-                for ident, _ in sql_references(literal, schemas):
-                    yield ident, offset
             continue
         ident = token[1:-1].replace('""', '"') if token.startswith('"') else word
         if ident in schemas and (schema_context or words[i + 1:i + 2] == ["."]):
@@ -226,9 +248,14 @@ def check_sql(modules):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--required-only", action="store_true", help="verify the source-pruned release")
+    args = parser.parse_args()
+    if args.required_only and Path("internal/modules").exists():
+        raise Violation("Required-only check expects all optional module sources to be absent")
     modules = declarations()
     graph, local = imports()
-    check_imports(graph, local, modules)
+    check_imports(graph, local, modules, args.required_only)
     check_sql(modules)
     print("G1, G3 and migration boundaries passed.")
     for m in modules.values():
