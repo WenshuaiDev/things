@@ -187,7 +187,7 @@ export THINGS_POSTGRES_DSN_FILE=/run/secrets/things-postgres-dsn
 
 当前发行程序在没有有效授权时返回 `degraded: true`，五个必装模块仍提供降级规则允许的操作。版本查询可以通过 CLI、HTTP 和 gRPC 调用。配置 PostgreSQL 时，服务启动会比对数据库中的声明并重建索引，缺少记录或同版内容冲突会报告具体条目。未配置连接串时，独立联调入口只装配平台版本服务。允许、拒绝和运行条件的变化由测试装配注入。正式授权源在 M1.6 接入。
 
-模块在自己的目录中返回 `module.Descriptor`，由组合入口选入制品。RPC 绑定使用生成的服务定义，从 proto 读取每个方法的操作类别。服务含 HTTP 映射时传入生成的 HTTP 注册函数，纯 gRPC 服务可以传 `nil`。同一 HTTP 方法下，等价路径或能匹配某个固定路径的参数路由会在装配时报告两处冲突声明。任务声明处理器和类别，贡献声明插槽、标识、版本、顺序和权限点。声明发生变化时提高声明版本，SQL 脚本版本独立递增。[正式清单](cmd/platform/assembly.go) · [公开声明](internal/kernel/module/module.go) · [测试模块](internal/modules/example/descriptor.go)
+模块在自己的目录中返回 `module.Descriptor`，由组合入口选入制品。RPC 绑定使用生成的服务定义，从 proto 读取每个方法的操作类别。服务含 HTTP 映射时传入生成的 HTTP 注册函数，纯 gRPC 服务可以传 `nil`。装配会核对生成的 HTTP 注册函数与 proto 声明。对于同一 HTTP 方法，只要两个路径模板能匹配同一个实际请求，就会报告涉及的两个模块、方法和路径。任务声明处理器和类别，贡献声明插槽、标识、版本、顺序和权限点。声明发生变化时提高声明版本，SQL 脚本版本独立递增。[正式清单](cmd/platform/assembly.go) · [公开声明](internal/kernel/module/module.go) · [测试模块](internal/modules/example/descriptor.go)
 
 任务 ID、订阅 ID 和事件键最长 96 个 ASCII 字节。订阅 ID 对应持久队列，发布后固定所属模块和事件键。升级时若要改订其他事件，使用新的订阅 ID 建立绑定，让原消费者处理完旧队列中的消息，再退役原订阅。worker 核对投递的实际事件键，发现错配会报告订阅并退回未确认的投递。
 

@@ -49,41 +49,6 @@ func httpRouteKey(binding string) string {
 	return strings.ToUpper(method) + " " + path.Clean(shape)
 }
 
-// Kratos matches HTTP bindings in registration order. A literal endpoint must
-// keep its owner when an edition adds a service with a matching template.
-func checkLiteralRoutes(modules []definition) error {
-	type endpoint struct{ method, path, location string }
-	var literals []endpoint
-	type template struct {
-		pattern  *regexp.Regexp
-		location string
-	}
-	patterns := map[string][]template{}
-	wildcards := strings.NewReplacer(`\{\*\}`, "[^/]+", `\{\*\*\}`, ".*")
-	for _, d := range modules {
-		for _, route := range d.Routes {
-			for _, binding := range route.HTTP {
-				method, path, _ := strings.Cut(httpRouteKey(binding), " ")
-				location := d.ID + " " + route.Operation + " " + binding
-				if strings.Contains(path, "{") {
-					re := regexp.MustCompile("^" + wildcards.Replace(regexp.QuoteMeta(path)) + "$")
-					patterns[method] = append(patterns[method], template{re, location})
-				} else {
-					literals = append(literals, endpoint{method, path, location})
-				}
-			}
-		}
-	}
-	for _, literal := range literals {
-		for _, pattern := range patterns[literal.method] {
-			if pattern.pattern.MatchString(literal.path) {
-				return fmt.Errorf("ambiguous HTTP bindings: %s overlaps %s", literal.location, pattern.location)
-			}
-		}
-	}
-	return nil
-}
-
 func unique(seen map[string]string, key, location string) error {
 	if previous, ok := seen[key]; ok {
 		return fmt.Errorf("%s: duplicate %q (first at %s)", location, key, previous)
@@ -153,7 +118,7 @@ func New(descriptors ...module.Descriptor) (*Assembly, error) {
 		a.modules = append(a.modules, def)
 		migrations = append(migrations, migrate.Module{ID: d.ID, Schema: d.Schema, Files: d.Migrations})
 	}
-	if err := checkLiteralRoutes(a.modules); err != nil {
+	if err := checkHTTPRoutes(a.modules); err != nil {
 		return nil, err
 	}
 	a.plan, err = migrate.New(migrations...)

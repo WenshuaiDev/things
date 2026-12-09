@@ -112,6 +112,104 @@ func (x *LabelReply) GetName() string {
 	return ""
 }
 
+type SiteLabelRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Site          string                 `protobuf:"bytes,1,opt,name=site,proto3" json:"site,omitempty"`
+	Code          string                 `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SiteLabelRequest) Reset() {
+	*x = SiteLabelRequest{}
+	mi := &file_things_test_v1_example_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SiteLabelRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SiteLabelRequest) ProtoMessage() {}
+
+func (x *SiteLabelRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_things_test_v1_example_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SiteLabelRequest.ProtoReflect.Descriptor instead.
+func (*SiteLabelRequest) Descriptor() ([]byte, []int) {
+	return file_things_test_v1_example_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *SiteLabelRequest) GetSite() string {
+	if x != nil {
+		return x.Site
+	}
+	return ""
+}
+
+func (x *SiteLabelRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+// The locked HTTP generator leaves an explicit pattern on a one-letter field
+// untranslated. Assembly checks the generated router against this annotation.
+type MarkerRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	X             string                 `protobuf:"bytes,1,opt,name=x,proto3" json:"x,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MarkerRequest) Reset() {
+	*x = MarkerRequest{}
+	mi := &file_things_test_v1_example_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MarkerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MarkerRequest) ProtoMessage() {}
+
+func (x *MarkerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_things_test_v1_example_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MarkerRequest.ProtoReflect.Descriptor instead.
+func (*MarkerRequest) Descriptor() ([]byte, []int) {
+	return file_things_test_v1_example_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *MarkerRequest) GetX() string {
+	if x != nil {
+		return x.X
+	}
+	return ""
+}
+
 var File_things_test_v1_example_proto protoreflect.FileDescriptor
 
 const file_things_test_v1_example_proto_rawDesc = "" +
@@ -121,11 +219,23 @@ const file_things_test_v1_example_proto_rawDesc = "" +
 	"\x04code\x18\x01 \x01(\tR\x04code\" \n" +
 	"\n" +
 	"LabelReply\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name2x\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\":\n" +
+	"\x10SiteLabelRequest\x12\x12\n" +
+	"\x04site\x18\x01 \x01(\tR\x04site\x12\x12\n" +
+	"\x04code\x18\x02 \x01(\tR\x04code\"\x1d\n" +
+	"\rMarkerRequest\x12\f\n" +
+	"\x01x\x18\x01 \x01(\tR\x01x2x\n" +
 	"\x0eExampleService\x12f\n" +
 	"\x06Lookup\x12\x1c.things.test.v1.LabelRequest\x1a\x1a.things.test.v1.LabelReply\"\"\xc8\xf3\x18\x02\x82\xd3\xe4\x93\x02\x18\x12\x16/test/v1/labels/{code}2k\n" +
 	"\aSummary\x12`\n" +
-	"\x06Latest\x12\x16.google.protobuf.Empty\x1a\x1a.things.test.v1.LabelReply\"\"\xc8\xf3\x18\x02\x82\xd3\xe4\x93\x02\x18\x12\x16/test/v1/labels/latest2t\n" +
+	"\x06Latest\x12\x16.google.protobuf.Empty\x1a\x1a.things.test.v1.LabelReply\"\"\xc8\xf3\x18\x02\x82\xd3\xe4\x93\x02\x18\x12\x16/test/v1/labels/latest2\xcd\x01\n" +
+	"\vSiteSummary\x12\xbd\x01\n" +
+	"\x06Latest\x12 .things.test.v1.SiteLabelRequest\x1a\x1a.things.test.v1.LabelReply\"u\xc8\xf3\x18\x02\x82\xd3\xe4\x93\x02kZ\x18\x12\x16/test/v1/{site}/latestZ*\x12(/test/v1/summaries/{site=sites/*}:latest\x12#/test/v1/sites/{site}/labels/latest2\x85\x01\n" +
+	"\n" +
+	"SiteLabels\x12w\n" +
+	"\x06Lookup\x12 .things.test.v1.SiteLabelRequest\x1a\x1a.things.test.v1.LabelReply\"/\xc8\xf3\x18\x02\x82\xd3\xe4\x93\x02%\x12#/test/v1/sites/{site}/labels/{code}2s\n" +
+	"\x06Marker\x12i\n" +
+	"\x04Read\x12\x1d.things.test.v1.MarkerRequest\x1a\x1a.things.test.v1.LabelReply\"&\xc8\xf3\x18\x02\x82\xd3\xe4\x93\x02\x1c\x12\x1a/test/v1/markers/{x=fixed}2t\n" +
 	"\fAliasService\x12d\n" +
 	"\x06Lookup\x12\x1a.things.test.v1.LabelReply\x1a\x1a.things.test.v1.LabelReply\"\"\xc8\xf3\x18\x02\x82\xd3\xe4\x93\x02\x18\x12\x16/test/v1/labels/{name}2N\n" +
 	"\rInternalProbe\x12=\n" +
@@ -148,34 +258,42 @@ func file_things_test_v1_example_proto_rawDescGZIP() []byte {
 	return file_things_test_v1_example_proto_rawDescData
 }
 
-var file_things_test_v1_example_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_things_test_v1_example_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_things_test_v1_example_proto_goTypes = []any{
-	(*LabelRequest)(nil),  // 0: things.test.v1.LabelRequest
-	(*LabelReply)(nil),    // 1: things.test.v1.LabelReply
-	(*emptypb.Empty)(nil), // 2: google.protobuf.Empty
+	(*LabelRequest)(nil),     // 0: things.test.v1.LabelRequest
+	(*LabelReply)(nil),       // 1: things.test.v1.LabelReply
+	(*SiteLabelRequest)(nil), // 2: things.test.v1.SiteLabelRequest
+	(*MarkerRequest)(nil),    // 3: things.test.v1.MarkerRequest
+	(*emptypb.Empty)(nil),    // 4: google.protobuf.Empty
 }
 var file_things_test_v1_example_proto_depIdxs = []int32{
-	0, // 0: things.test.v1.ExampleService.Lookup:input_type -> things.test.v1.LabelRequest
-	2, // 1: things.test.v1.Summary.Latest:input_type -> google.protobuf.Empty
-	1, // 2: things.test.v1.AliasService.Lookup:input_type -> things.test.v1.LabelReply
-	2, // 3: things.test.v1.InternalProbe.Check:input_type -> google.protobuf.Empty
-	2, // 4: things.test.v1.RecoveryService.Apply:input_type -> google.protobuf.Empty
-	2, // 5: things.test.v1.RecoveryService.Import:input_type -> google.protobuf.Empty
-	2, // 6: things.test.v1.RecoveryService.Login:input_type -> google.protobuf.Empty
-	2, // 7: things.test.v1.RecoveryService.Configure:input_type -> google.protobuf.Empty
-	1, // 8: things.test.v1.ExampleService.Lookup:output_type -> things.test.v1.LabelReply
-	1, // 9: things.test.v1.Summary.Latest:output_type -> things.test.v1.LabelReply
-	1, // 10: things.test.v1.AliasService.Lookup:output_type -> things.test.v1.LabelReply
-	2, // 11: things.test.v1.InternalProbe.Check:output_type -> google.protobuf.Empty
-	2, // 12: things.test.v1.RecoveryService.Apply:output_type -> google.protobuf.Empty
-	2, // 13: things.test.v1.RecoveryService.Import:output_type -> google.protobuf.Empty
-	2, // 14: things.test.v1.RecoveryService.Login:output_type -> google.protobuf.Empty
-	2, // 15: things.test.v1.RecoveryService.Configure:output_type -> google.protobuf.Empty
-	8, // [8:16] is the sub-list for method output_type
-	0, // [0:8] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	0,  // 0: things.test.v1.ExampleService.Lookup:input_type -> things.test.v1.LabelRequest
+	4,  // 1: things.test.v1.Summary.Latest:input_type -> google.protobuf.Empty
+	2,  // 2: things.test.v1.SiteSummary.Latest:input_type -> things.test.v1.SiteLabelRequest
+	2,  // 3: things.test.v1.SiteLabels.Lookup:input_type -> things.test.v1.SiteLabelRequest
+	3,  // 4: things.test.v1.Marker.Read:input_type -> things.test.v1.MarkerRequest
+	1,  // 5: things.test.v1.AliasService.Lookup:input_type -> things.test.v1.LabelReply
+	4,  // 6: things.test.v1.InternalProbe.Check:input_type -> google.protobuf.Empty
+	4,  // 7: things.test.v1.RecoveryService.Apply:input_type -> google.protobuf.Empty
+	4,  // 8: things.test.v1.RecoveryService.Import:input_type -> google.protobuf.Empty
+	4,  // 9: things.test.v1.RecoveryService.Login:input_type -> google.protobuf.Empty
+	4,  // 10: things.test.v1.RecoveryService.Configure:input_type -> google.protobuf.Empty
+	1,  // 11: things.test.v1.ExampleService.Lookup:output_type -> things.test.v1.LabelReply
+	1,  // 12: things.test.v1.Summary.Latest:output_type -> things.test.v1.LabelReply
+	1,  // 13: things.test.v1.SiteSummary.Latest:output_type -> things.test.v1.LabelReply
+	1,  // 14: things.test.v1.SiteLabels.Lookup:output_type -> things.test.v1.LabelReply
+	1,  // 15: things.test.v1.Marker.Read:output_type -> things.test.v1.LabelReply
+	1,  // 16: things.test.v1.AliasService.Lookup:output_type -> things.test.v1.LabelReply
+	4,  // 17: things.test.v1.InternalProbe.Check:output_type -> google.protobuf.Empty
+	4,  // 18: things.test.v1.RecoveryService.Apply:output_type -> google.protobuf.Empty
+	4,  // 19: things.test.v1.RecoveryService.Import:output_type -> google.protobuf.Empty
+	4,  // 20: things.test.v1.RecoveryService.Login:output_type -> google.protobuf.Empty
+	4,  // 21: things.test.v1.RecoveryService.Configure:output_type -> google.protobuf.Empty
+	11, // [11:22] is the sub-list for method output_type
+	0,  // [0:11] is the sub-list for method input_type
+	0,  // [0:0] is the sub-list for extension type_name
+	0,  // [0:0] is the sub-list for extension extendee
+	0,  // [0:0] is the sub-list for field type_name
 }
 
 func init() { file_things_test_v1_example_proto_init() }
@@ -189,9 +307,9 @@ func file_things_test_v1_example_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_things_test_v1_example_proto_rawDesc), len(file_things_test_v1_example_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
-			NumServices:   5,
+			NumServices:   8,
 		},
 		GoTypes:           file_things_test_v1_example_proto_goTypes,
 		DependencyIndexes: file_things_test_v1_example_proto_depIdxs,

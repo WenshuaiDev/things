@@ -203,8 +203,32 @@ func TestRegistryUpgrade(t *testing.T) {
 	if len(items) != 1 || items[0].Title != "Labels" || items[0].Version != "1" {
 		t.Fatalf("prior contribution changed: %+v", items)
 	}
-	runCLI(t, command(t, dsn, "compatible-upgrade", "upgrade-corrected"), 0, "applied=1", "data-link=2")
-	runCLI(t, command(t, dsn, "compatible-upgrade", "upgrade-corrected"), 0, "applied=0")
+	// Pause the first publisher after its SQL commits. A second installer
+	// must still be waiting for that publisher's session-level lock.
+	barrier, err := pool.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer barrier.Rollback()
+	if _, err := barrier.ExecContext(t.Context(), "LOCK TABLE platform.registry_entries IN SHARE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	var holder int
+	if err := barrier.QueryRowContext(t.Context(), "SELECT pg_backend_pid()").Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	first := startCLI(t, command(t, dsn, "compatible-upgrade", "upgrade-corrected"))
+	publisher := blockedBy(t, pool, "upgrade-corrected", holder)
+	second := startCLI(t, command(t, dsn, "compatible-upgrade", "upgrade-retry"))
+	blockedBy(t, pool, "upgrade-retry", publisher)
+	if number(t, pool, history) != 8 {
+		t.Fatal("publication barrier must be after the new SQL commit")
+	}
+	if err := barrier.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	first.finish(t, "applied=1")
+	second.finish(t, "applied=0")
 	runCLI(t, command(t, dsn, "compatible-upgrade", "upgrade-corrected", "--check"), 0, "schema matches")
 	if number(t, pool, history) != 8 || number(t, pool, "SELECT count(*) WHERE to_regclass('data_link.upgrade_marker') IS NOT NULL") != 1 {
 		t.Fatal("corrected upgrade did not commit its SQL and history")
