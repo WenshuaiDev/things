@@ -25,6 +25,27 @@ type Assembly struct {
 func (a *Assembly) Migrations() *migrate.Plan { return a.plan }
 
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9]*([.-][a-z0-9]+)*$`)
+var pathVariable = regexp.MustCompile(`\{[^{}]+\}`)
+
+// Google HTTP templates select a handler by method, literals and wildcard
+// segments. The name of the request field that receives a capture is immaterial.
+func httpRouteKey(binding string) string {
+	method, path, _ := strings.Cut(binding, " ")
+	shape := pathVariable.ReplaceAllStringFunc(path, func(variable string) string {
+		_, pattern, explicit := strings.Cut(variable[1:len(variable)-1], "=")
+		if !explicit {
+			return "{*}"
+		}
+		segments := strings.Split(pattern, "/")
+		for i, segment := range segments {
+			if segment == "*" || segment == "**" {
+				segments[i] = "{" + segment + "}"
+			}
+		}
+		return strings.Join(segments, "/")
+	})
+	return strings.ToUpper(method) + " " + shape
+}
 
 func unique(seen map[string]string, key, location string) error {
 	if previous, ok := seen[key]; ok {
@@ -168,10 +189,13 @@ func validateEntries(d module.Descriptor, seen map[string]string) (definition, e
 				return def, err
 			}
 			for _, b := range r.HTTP {
-				if err := unique(seen, "http "+b, pos+" "+r.Operation); err != nil {
+				if err := unique(seen, "http "+httpRouteKey(b), pos+" "+r.Operation+" "+b); err != nil {
 					return def, err
 				}
 			}
+		}
+		if err := unique(seen, "service "+svc.Name(), pos); err != nil {
+			return def, err
 		}
 		def.Routes = append(def.Routes, routes...)
 	}

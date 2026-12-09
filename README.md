@@ -132,7 +132,9 @@ export THINGS_POSTGRES_DSN_FILE=/run/secrets/things-postgres-dsn
 
 当前发行程序在没有有效授权时返回 `degraded: true`，五个必装模块仍提供降级规则允许的操作。版本查询可以通过 CLI、HTTP 和 gRPC 调用。配置 PostgreSQL 时，服务启动会比对数据库中的声明并重建索引，缺少记录或同版内容冲突会报告具体条目。未配置连接串时，独立联调入口只装配平台版本服务。允许、拒绝和运行条件的变化由测试装配注入。正式授权源在 M1.6 接入。
 
-模块在自己的目录中返回 `module.Descriptor`，由组合入口选入制品。RPC 绑定使用生成的服务定义，从 proto 读取每个方法的操作类别。任务声明处理器和类别，事件订阅另有独立订阅标识，贡献声明插槽、标识、版本、顺序和权限点。声明发生变化时提高声明版本，SQL 脚本版本独立递增。用 `./dev verify` 检查装配和调用，用 `./dev test-postgres` 复验空库、升级、版本冲突和可选模块裁剪。[正式清单](cmd/platform/assembly.go) · [公开声明](internal/kernel/module/module.go) · [测试模块](internal/modules/example/descriptor.go)
+模块在自己的目录中返回 `module.Descriptor`，由组合入口选入制品。RPC 绑定使用生成的服务定义，从 proto 读取每个方法的操作类别。服务含 HTTP 映射时传入生成的 HTTP 注册函数，纯 gRPC 服务可以传 `nil`。同一 HTTP 方法下，仅捕获字段名不同的等价路径会在装配时报告冲突。任务声明处理器和类别，事件订阅另有独立订阅标识，贡献声明插槽、标识、版本、顺序和权限点。声明发生变化时提高声明版本，SQL 脚本版本独立递增。[正式清单](cmd/platform/assembly.go) · [公开声明](internal/kernel/module/module.go) · [测试模块](internal/modules/example/descriptor.go)
+
+用 `./dev verify` 检查装配和实际调用，用 `./dev test-postgres` 复验空库、升级、版本冲突和可选模块裁剪。[T1.3.1 验收记录](docs/acceptance/2026-12-09-t1.3.1.md)
 
 ## 初始化与核验时序库
 
@@ -264,7 +266,7 @@ gh run view "$run" --repo "$repo" --log
 
 接口按职责和主版本分包。首个服务定义在 [version.proto](api/proto/things/platform/v1/version.proto)，使用 `things.platform.v1.VersionService/GetVersion`。HTTP 映射为 `GET /api/ui/v1/platform/version`，响应中的 `version`、`commit` 分别来自同一二进制的构建版本和完整提交号。方法使用 [operation.proto](api/proto/things/contract/v1/operation.proto) 中的只读类别。新增 RPC 必须显式选用七种有效类别之一。
 
-修改 proto 后运行以下命令，将更新的 `api/gen` 连同源定义提交。Go 服务绑定、TypeScript 类型与客户端、Python 消息与客户端、OpenAPI 和二进制契约描述分别保存在 `api/gen` 下。HTTP 的 JSON 字段遵循 protobuf JSON 命名。
+修改 proto 后运行以下命令，把生成物与源定义一起提交。公开接口的 Go 服务绑定、TypeScript 类型与客户端、Python 消息与客户端、OpenAPI 和二进制契约描述保存在 `api/gen` 下。可选测试模块的 Go 绑定单独生成到 `internal/modules/example/testapi`。HTTP 的 JSON 字段遵循 protobuf JSON 命名。
 
 ```sh
 ./dev generate
@@ -274,7 +276,7 @@ gh run view "$run" --repo "$repo" --log
 
 联调使用[前端示例](web/examples/version.mts)和[运行器示例](runner/examples/version.py)。手动查看时先运行 `./dev build`、`./dev serve`，再从另一终端执行 `curl http://127.0.0.1:8000/api/ui/v1/platform/version`。直接运行二进制时可用 `platform server --http-addr 地址 --grpc-addr 地址` 指定监听地址。
 
-本地 `./dev check-api` 默认从与 `origin/main` 的共同祖先读取已提交的描述，干净主干提交也会和其父提交比较。历史里取不到描述时，本地命令使用 `api/baseline/v1.binpb`。断网 CI 使用 PR 目标提交或本次推送前的主干提交。首次向 T1.1.1 主干引入接口时，CI 按已验收首版的 SHA-256 核验入库基线，即使合并时压缩了功能分支历史也可复验。后续提交必须能从目标历史读取描述。常规生成命令只更新 `api/gen`。可用 `THINGS_API_BASE_REF=<已验收提交> ./dev check-api` 明确指定比较对象。
+本地 `./dev check-api` 默认从与 `origin/main` 的共同祖先读取已提交的公开接口描述，干净主干提交也会和其父提交比较。历史里取不到描述时，本地命令使用 `api/baseline/v1.binpb`。断网 CI 使用 PR 目标提交或本次推送前的主干提交。首次向 T1.1.1 主干引入接口时，CI 按已验收首版的 SHA-256 核验入库基线，即使合并时压缩了功能分支历史也可复验。后续提交必须能从目标历史读取描述。可用 `THINGS_API_BASE_REF=<已验收提交> ./dev check-api` 明确指定比较对象。
 
 ## 工程目录
 

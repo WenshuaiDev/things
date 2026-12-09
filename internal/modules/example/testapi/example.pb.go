@@ -123,7 +123,11 @@ const file_things_test_v1_example_proto_rawDesc = "" +
 	"LabelReply\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name2x\n" +
 	"\x0eExampleService\x12f\n" +
-	"\x06Lookup\x12\x1c.things.test.v1.LabelRequest\x1a\x1a.things.test.v1.LabelReply\"\"\xc8\xf3\x18\x02\x82\xd3\xe4\x93\x02\x18\x12\x16/test/v1/labels/{code}2\x8b\x03\n" +
+	"\x06Lookup\x12\x1c.things.test.v1.LabelRequest\x1a\x1a.things.test.v1.LabelReply\"\"\xc8\xf3\x18\x02\x82\xd3\xe4\x93\x02\x18\x12\x16/test/v1/labels/{code}2t\n" +
+	"\fAliasService\x12d\n" +
+	"\x06Lookup\x12\x1a.things.test.v1.LabelReply\x1a\x1a.things.test.v1.LabelReply\"\"\xc8\xf3\x18\x02\x82\xd3\xe4\x93\x02\x18\x12\x16/test/v1/labels/{name}2N\n" +
+	"\rInternalProbe\x12=\n" +
+	"\x05Check\x12\x16.google.protobuf.Empty\x1a\x16.google.protobuf.Empty\"\x04\xc8\xf3\x18\x022\x8b\x03\n" +
 	"\x0fRecoveryService\x12^\n" +
 	"\x05Apply\x12\x16.google.protobuf.Empty\x1a\x16.google.protobuf.Empty\"%\xc8\xf3\x18\x05\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/test/v1/license/apply\x12`\n" +
 	"\x06Import\x12\x16.google.protobuf.Empty\x1a\x16.google.protobuf.Empty\"&\xc8\xf3\x18\x05\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/test/v1/license/import\x12V\n" +
@@ -150,17 +154,21 @@ var file_things_test_v1_example_proto_goTypes = []any{
 }
 var file_things_test_v1_example_proto_depIdxs = []int32{
 	0, // 0: things.test.v1.ExampleService.Lookup:input_type -> things.test.v1.LabelRequest
-	2, // 1: things.test.v1.RecoveryService.Apply:input_type -> google.protobuf.Empty
-	2, // 2: things.test.v1.RecoveryService.Import:input_type -> google.protobuf.Empty
-	2, // 3: things.test.v1.RecoveryService.Login:input_type -> google.protobuf.Empty
-	2, // 4: things.test.v1.RecoveryService.Configure:input_type -> google.protobuf.Empty
-	1, // 5: things.test.v1.ExampleService.Lookup:output_type -> things.test.v1.LabelReply
-	2, // 6: things.test.v1.RecoveryService.Apply:output_type -> google.protobuf.Empty
-	2, // 7: things.test.v1.RecoveryService.Import:output_type -> google.protobuf.Empty
-	2, // 8: things.test.v1.RecoveryService.Login:output_type -> google.protobuf.Empty
-	2, // 9: things.test.v1.RecoveryService.Configure:output_type -> google.protobuf.Empty
-	5, // [5:10] is the sub-list for method output_type
-	0, // [0:5] is the sub-list for method input_type
+	1, // 1: things.test.v1.AliasService.Lookup:input_type -> things.test.v1.LabelReply
+	2, // 2: things.test.v1.InternalProbe.Check:input_type -> google.protobuf.Empty
+	2, // 3: things.test.v1.RecoveryService.Apply:input_type -> google.protobuf.Empty
+	2, // 4: things.test.v1.RecoveryService.Import:input_type -> google.protobuf.Empty
+	2, // 5: things.test.v1.RecoveryService.Login:input_type -> google.protobuf.Empty
+	2, // 6: things.test.v1.RecoveryService.Configure:input_type -> google.protobuf.Empty
+	1, // 7: things.test.v1.ExampleService.Lookup:output_type -> things.test.v1.LabelReply
+	1, // 8: things.test.v1.AliasService.Lookup:output_type -> things.test.v1.LabelReply
+	2, // 9: things.test.v1.InternalProbe.Check:output_type -> google.protobuf.Empty
+	2, // 10: things.test.v1.RecoveryService.Apply:output_type -> google.protobuf.Empty
+	2, // 11: things.test.v1.RecoveryService.Import:output_type -> google.protobuf.Empty
+	2, // 12: things.test.v1.RecoveryService.Login:output_type -> google.protobuf.Empty
+	2, // 13: things.test.v1.RecoveryService.Configure:output_type -> google.protobuf.Empty
+	7, // [7:14] is the sub-list for method output_type
+	0, // [0:7] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -179,7 +187,7 @@ func file_things_test_v1_example_proto_init() {
 			NumEnums:      0,
 			NumMessages:   2,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   4,
 		},
 		GoTypes:           file_things_test_v1_example_proto_goTypes,
 		DependencyIndexes: file_things_test_v1_example_proto_depIdxs,

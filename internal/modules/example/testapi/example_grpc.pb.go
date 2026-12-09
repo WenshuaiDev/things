@@ -126,6 +126,216 @@ var ExampleService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	AliasService_Lookup_FullMethodName = "/things.test.v1.AliasService/Lookup"
+)
+
+// AliasServiceClient is the client API for AliasService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Assembled alongside ExampleService only to verify that the router rejects
+// identical matches even when the request fields have different names.
+type AliasServiceClient interface {
+	Lookup(ctx context.Context, in *LabelReply, opts ...grpc.CallOption) (*LabelReply, error)
+}
+
+type aliasServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewAliasServiceClient(cc grpc.ClientConnInterface) AliasServiceClient {
+	return &aliasServiceClient{cc}
+}
+
+func (c *aliasServiceClient) Lookup(ctx context.Context, in *LabelReply, opts ...grpc.CallOption) (*LabelReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LabelReply)
+	err := c.cc.Invoke(ctx, AliasService_Lookup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AliasServiceServer is the server API for AliasService service.
+// All implementations must embed UnimplementedAliasServiceServer
+// for forward compatibility.
+//
+// Assembled alongside ExampleService only to verify that the router rejects
+// identical matches even when the request fields have different names.
+type AliasServiceServer interface {
+	Lookup(context.Context, *LabelReply) (*LabelReply, error)
+	mustEmbedUnimplementedAliasServiceServer()
+}
+
+// UnimplementedAliasServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedAliasServiceServer struct{}
+
+func (UnimplementedAliasServiceServer) Lookup(context.Context, *LabelReply) (*LabelReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Lookup not implemented")
+}
+func (UnimplementedAliasServiceServer) mustEmbedUnimplementedAliasServiceServer() {}
+func (UnimplementedAliasServiceServer) testEmbeddedByValue()                      {}
+
+// UnsafeAliasServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to AliasServiceServer will
+// result in compilation errors.
+type UnsafeAliasServiceServer interface {
+	mustEmbedUnimplementedAliasServiceServer()
+}
+
+func RegisterAliasServiceServer(s grpc.ServiceRegistrar, srv AliasServiceServer) {
+	// If the following call panics, it indicates UnimplementedAliasServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&AliasService_ServiceDesc, srv)
+}
+
+func _AliasService_Lookup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LabelReply)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AliasServiceServer).Lookup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AliasService_Lookup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AliasServiceServer).Lookup(ctx, req.(*LabelReply))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// AliasService_ServiceDesc is the grpc.ServiceDesc for AliasService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var AliasService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "things.test.v1.AliasService",
+	HandlerType: (*AliasServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Lookup",
+			Handler:    _AliasService_Lookup_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "things/test/v1/example.proto",
+}
+
+const (
+	InternalProbe_Check_FullMethodName = "/things.test.v1.InternalProbe/Check"
+)
+
+// InternalProbeClient is the client API for InternalProbe service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type InternalProbeClient interface {
+	Check(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
+}
+
+type internalProbeClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewInternalProbeClient(cc grpc.ClientConnInterface) InternalProbeClient {
+	return &internalProbeClient{cc}
+}
+
+func (c *internalProbeClient) Check(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, InternalProbe_Check_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// InternalProbeServer is the server API for InternalProbe service.
+// All implementations must embed UnimplementedInternalProbeServer
+// for forward compatibility.
+type InternalProbeServer interface {
+	Check(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
+	mustEmbedUnimplementedInternalProbeServer()
+}
+
+// UnimplementedInternalProbeServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedInternalProbeServer struct{}
+
+func (UnimplementedInternalProbeServer) Check(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method Check not implemented")
+}
+func (UnimplementedInternalProbeServer) mustEmbedUnimplementedInternalProbeServer() {}
+func (UnimplementedInternalProbeServer) testEmbeddedByValue()                       {}
+
+// UnsafeInternalProbeServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to InternalProbeServer will
+// result in compilation errors.
+type UnsafeInternalProbeServer interface {
+	mustEmbedUnimplementedInternalProbeServer()
+}
+
+func RegisterInternalProbeServer(s grpc.ServiceRegistrar, srv InternalProbeServer) {
+	// If the following call panics, it indicates UnimplementedInternalProbeServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&InternalProbe_ServiceDesc, srv)
+}
+
+func _InternalProbe_Check_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalProbeServer).Check(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalProbe_Check_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalProbeServer).Check(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// InternalProbe_ServiceDesc is the grpc.ServiceDesc for InternalProbe service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var InternalProbe_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "things.test.v1.InternalProbe",
+	HandlerType: (*InternalProbeServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Check",
+			Handler:    _InternalProbe_Check_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "things/test/v1/example.proto",
+}
+
+const (
 	RecoveryService_Apply_FullMethodName     = "/things.test.v1.RecoveryService/Apply"
 	RecoveryService_Import_FullMethodName    = "/things.test.v1.RecoveryService/Import"
 	RecoveryService_Login_FullMethodName     = "/things.test.v1.RecoveryService/Login"

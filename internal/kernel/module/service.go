@@ -32,7 +32,9 @@ func Bind[H any](spec *grpc.ServiceDesc, register func(*khttp.Server, H), handle
 func (s Service) Name() string { return s.spec.ServiceName }
 
 func (s Service) Mount(http *khttp.Server, rpc grpc.ServiceRegistrar) {
-	s.http(http)
+	if s.http != nil {
+		s.http(http)
+	}
 	rpc.RegisterService(s.spec, s.impl)
 }
 
@@ -43,8 +45,8 @@ type Route struct {
 }
 
 func (s Service) Routes() ([]Route, error) {
-	if s.spec == nil || s.http == nil || s.impl == nil {
-		return nil, fmt.Errorf("missing generated service binding or implementation")
+	if s.spec == nil || s.impl == nil {
+		return nil, fmt.Errorf("missing generated gRPC service definition or implementation")
 	}
 	t := reflect.TypeOf(s.spec.HandlerType)
 	h := reflect.ValueOf(s.impl)
@@ -69,6 +71,9 @@ func (s Service) Routes() ([]Route, error) {
 		}
 		r := Route{Operation: op, Category: cat}
 		if rule, _ := proto.GetExtension(m.Options(), annotations.E_Http).(*annotations.HttpRule); rule != nil {
+			if s.http == nil {
+				return nil, fmt.Errorf("%s: missing registrar for declared HTTP binding", op)
+			}
 			bindings := append([]*annotations.HttpRule{rule}, rule.AdditionalBindings...)
 			for _, b := range bindings {
 				method, path := httpPattern(b)

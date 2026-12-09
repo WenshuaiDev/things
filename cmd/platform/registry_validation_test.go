@@ -34,6 +34,15 @@ func TestInvalidAssembly(t *testing.T) {
 		}, []string{"cycle", "data-link -> project-registry -> data-link"}},
 		{"required depends on optional", func(m []module.Descriptor) []module.Descriptor { m[1].Dependencies = []string{"example"}; return m }, []string{"project-registry", "required", "example"}},
 		{"task category", func(m []module.Descriptor) []module.Descriptor { m[5].Tasks[0].Category = 0; return m }, []string{"example.tasks[0]", "example.lookup", "category"}},
+		{"equivalent HTTP routes", func(m []module.Descriptor) []module.Descriptor {
+			alias := module.Bind[testapi.AliasServiceHTTPServer](&testapi.AliasService_ServiceDesc, testapi.RegisterAliasServiceHTTPServer, &testapi.UnimplementedAliasServiceServer{})
+			m[5].Services = append(m[5].Services, alias)
+			return m
+		}, []string{"duplicate", "ExampleService/Lookup", "GET /test/v1/labels/{code}", "AliasService/Lookup", "GET /test/v1/labels/{name}"}},
+		{"missing HTTP registration", func(m []module.Descriptor) []module.Descriptor {
+			m[5].Services = []module.Service{module.Bind(&testapi.ExampleService_ServiceDesc, nil, &testapi.UnimplementedExampleServiceServer{})}
+			return m
+		}, []string{"ExampleService/Lookup", "missing registrar", "HTTP binding"}},
 		{"duplicate operation", func(m []module.Descriptor) []module.Descriptor {
 			m[5].Services = append(m[5].Services, m[0].Services...)
 			return m

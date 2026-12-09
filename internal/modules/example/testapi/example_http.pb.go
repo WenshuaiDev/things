@@ -79,6 +79,67 @@ func (c *ExampleServiceHTTPClientImpl) Lookup(ctx context.Context, in *LabelRequ
 	return &out, nil
 }
 
+const OperationAliasServiceLookup = "/things.test.v1.AliasService/Lookup"
+
+type AliasServiceHTTPServer interface {
+	Lookup(context.Context, *LabelReply) (*LabelReply, error)
+}
+
+func RegisterAliasServiceHTTPServer(s *http.Server, srv AliasServiceHTTPServer) {
+	r := s.Route("/")
+	r.Handle("GET", "/test/v1/labels/{name}", _AliasService_Lookup1_HTTP_Handler(srv))
+}
+
+func _AliasService_Lookup1_HTTP_Handler(srv AliasServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in LabelReply
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAliasServiceLookup)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.Lookup(ctx, req.(*LabelReply))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*LabelReply)
+		return ctx.Result(200, reply)
+	}
+}
+
+type AliasServiceHTTPClient interface {
+	Lookup(ctx context.Context, req *LabelReply, opts ...http.CallOption) (rsp *LabelReply, err error)
+}
+
+type AliasServiceHTTPClientImpl struct {
+	cc *http.Client
+}
+
+func NewAliasServiceHTTPClient(client *http.Client) AliasServiceHTTPClient {
+	return &AliasServiceHTTPClientImpl{client}
+}
+
+func (c *AliasServiceHTTPClientImpl) Lookup(ctx context.Context, in *LabelReply, opts ...http.CallOption) (*LabelReply, error) {
+	var out LabelReply
+	pattern := "/test/v1/labels/{name}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationAliasServiceLookup),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 const OperationRecoveryServiceApply = "/things.test.v1.RecoveryService/Apply"
 const OperationRecoveryServiceConfigure = "/things.test.v1.RecoveryService/Configure"
 const OperationRecoveryServiceImport = "/things.test.v1.RecoveryService/Import"

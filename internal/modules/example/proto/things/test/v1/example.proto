@@ -19,6 +19,21 @@ service ExampleService {
 message LabelRequest { string code = 1; }
 message LabelReply { string name = 1; }
 
+// Assembled alongside ExampleService only to verify that the router rejects
+// identical matches even when the request fields have different names.
+service AliasService {
+  rpc Lookup(LabelReply) returns (LabelReply) {
+    option (google.api.http) = { get: "/test/v1/labels/{name}" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
+service InternalProbe {
+  rpc Check(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
 // These handlers stand in for the later account and license workflows.
 service RecoveryService {
   rpc Apply(google.protobuf.Empty) returns (google.protobuf.Empty) {

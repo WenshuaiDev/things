@@ -262,7 +262,44 @@ func TestDegradedRecovery(t *testing.T) {
 	request(t, c.base+"/test/v1/configure", "POST", 403)
 	request(t, c.base+"/test/v1/labels/P01", "GET", 403)
 	request(t, c.base+"/api/ui/v1/platform/version", "GET", 200)
-	if handlers.calls.Load() != 3 {
+	rpc := testapi.NewRecoveryServiceClient(c.rpc)
+	for _, call := range []func(context.Context, *emptypb.Empty, ...grpc.CallOption) (*emptypb.Empty, error){rpc.Apply, rpc.Import, rpc.Login} {
+		if _, err := call(t.Context(), &emptypb.Empty{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := rpc.Configure(t.Context(), &emptypb.Empty{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("degraded gRPC configuration: %v", err)
+	}
+	if handlers.calls.Load() != 6 {
 		t.Fatalf("executed %d recovery handlers", handlers.calls.Load())
 	}
+}
+
+type internalProbe struct {
+	testapi.UnimplementedInternalProbeServer
+	calls atomic.Int32
+}
+
+func (p *internalProbe) Check(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
+	p.calls.Add(1)
+	return &emptypb.Empty{}, nil
+}
+
+func TestGRPCOnlyService(t *testing.T) {
+	modules := exampleAssembly(func(string) {})
+	p := &internalProbe{}
+	i := len(modules) - 1
+	modules[i].Services = append(modules[i].Services, module.Bind(&testapi.InternalProbe_ServiceDesc, nil, p))
+	index := mustAssemble(t, modules).Compiled(registry.Conditions{})
+	c := serveIndex(t, index)
+	rpc := testapi.NewInternalProbeClient(c.rpc)
+	if _, err := rpc.Check(t.Context(), &emptypb.Empty{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unavailable gRPC-only module: %v", err)
+	}
+	index.Refresh(registry.Conditions{ValidLicense: true, Granted: map[string]bool{example.ID: true}, Ready: map[string]bool{"catalog-runtime": true, "example-runner": true}})
+	if _, err := rpc.Check(t.Context(), &emptypb.Empty{}); err != nil || p.calls.Load() != 1 {
+		t.Fatalf("gRPC-only method: %v, calls=%d", err, p.calls.Load())
+	}
+	request(t, c.base+"/things.test.v1.InternalProbe/Check", "POST", 404)
 }
