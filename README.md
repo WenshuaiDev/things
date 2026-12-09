@@ -102,7 +102,7 @@ export THINGS_POSTGRES_DSN_FILE=/run/secrets/things-postgres-dsn
 ./platform migrate --check
 ```
 
-首版发行装配包含 `platform-base=1`，首次执行输出 `applied=1`，再次执行输出 `applied=0`。只读核验成功输出 `schema matches: platform-base=1`。核验账号只需连接数据库、使用 `platform` schema 并读取 `platform.migration_history`。开发环境也可用 `THINGS_POSTGRES_DSN` 直接提供连接串，两种来源择一。
+发行装配包含五个必装模块。空库首次执行 6 份脚本，原有 `platform-base=1` 的库执行 5 份，再次执行均输出 `applied=0`。只读核验输出五个模块的目标版本。核验账号需连接数据库、使用 `platform` schema 并读取其中的 `migration_history`、`registry_entries`、`registry_versions`。升级旧核验账号时为它补授后两张表的 SELECT 权限。开发环境也可用 `THINGS_POSTGRES_DSN` 提供连接串，两种来源择一。
 
 | 现场情况 | 命令行为与处理方式 |
 |---|---|
@@ -111,13 +111,30 @@ export THINGS_POSTGRES_DSN_FILE=/run/secrets/things-postgres-dsn
 | SQL 执行失败或进程中断 | 每份脚本及其历史记录一起提交。命令报告本次已提交数量或由进程退出，修复失败原因后用同一制品重跑 |
 | 摘要、文件名、模块 schema 或版本顺序有差异 | 停止执行，按报出的模块和文件核对制品与数据库。已发布脚本保留原文，修正结构时追加更高版本。数据库超出制品版本时选用匹配的制品 |
 
-**模块开发。** 在模块自己的 `migrations/` 中追加 `数字版本_描述.sql`，同一模块的版本唯一并递增。用 `go:embed` 嵌入，模块声明提供标识、schema 和脚本。程序按依赖顺序传入已装配模块，平台基础居首。每个模块的第一份脚本创建自己的 schema，SQL 使用带 schema 的对象名。执行器负责事务，脚本使用能够在 PostgreSQL 事务内执行的 SQL。清单中的每个模块都参与迁移。可对照[平台基础迁移](internal/kernel/platform/migrations/0001_migration_history.sql)和[模块声明](internal/kernel/platform/migrations.go)。
+**模块开发。** 在模块自己的 `migrations/` 中追加 `数字版本_描述.sql`，同一模块的版本唯一并递增。用 `go:embed` 嵌入，模块声明提供标识、schema 和脚本。程序按依赖顺序传入已装配模块，平台基础居首。每个模块的第一份脚本创建自己的 schema，SQL 使用带 schema 的对象名。执行器负责事务，脚本使用能够在 PostgreSQL 事务内执行的 SQL。清单中的每个模块都参与迁移。[平台基础迁移](internal/kernel/platform/migrations/0001_migration_history.sql) · [模块声明](internal/kernel/platform/descriptor.go)
 
 **业务事务。** 用例通过 `infra.Transactor.WithinTx(ctx, fn)` 传递事务，所有参与的数据访问均用回调收到的上下文调用同一池的 `db.Session(ctx)`。回调成功则提交，返回错误则回滚。GORM 普通写入、原生批量 SQL 和按生效时刻的查询共用这个入口。实体主键使用 PostgreSQL `uuid DEFAULT uuidv7()`，Go 可用 `pgtype.UUID` 读回。JSONB 使用 `json.RawMessage`，时间使用 `time.Time` 对应 `timestamptz`，数据库会话和读回值均为 UTC。区间用两个端点构造 `tstzrange(起点, 终点, '[)')`，开放上界传空值。查历史使用区间包含运算符，按对象排除重叠由数据库约束实施。[真实调用用例](cmd/platform/periods_integration_test.go)
 
 连接池上限按角色读取 `THINGS_POSTGRES_API_MAX_OPEN`、`THINGS_POSTGRES_PIPELINE_MAX_OPEN`、`THINGS_POSTGRES_WORKER_MAX_OPEN`，初始默认值各为 8，可分别设为正整数。维护命令使用 `THINGS_POSTGRES_MIGRATE_MAX_OPEN`，默认为 1。
 
 **集成验收。** 从仓库根目录运行 `./dev test-postgres`。首次运行会取得固定摘要的构建归档和 PostgreSQL 镜像。测试程序在断网容器编译，在独立 Docker 内网中连接临时数据库。测试用两份模块清单验证真实命令，数据库会报告两个迁移进程之间的等待关系。CI 将本提交的发行归档路径传给同一入口，实测包中的可执行文件。[PostgreSQL 镜像锁](deploy/postgres-image) · [T1.2.1 验收记录](docs/acceptance/2026-12-08-t1.2.1.md)
+
+## 查询模块注册表
+
+从已构建的开发环境查询当前装配和菜单贡献。
+
+```sh
+./dev env up
+./dev env run /work/platform registry --slot ui.menu
+```
+
+`modules` 给出标识、声明版本、是否必装、授权、依赖、运行环境及缺项。`active` 表示三项均满足。`missing` 中的 `dependency:<id>` 可按同一结果中的模块标识继续查看原因。`contributions` 按顺序和标识列出有效贡献，省略 `--slot` 可查询全部插槽。授权清单与扩展包的 `module` 字段引用这里的稳定标识。
+
+当前发行程序在没有有效授权时返回 `degraded: true`，五个必装模块仍提供降级规则允许的操作。版本查询可以通过 CLI、HTTP 和 gRPC 调用。配置 PostgreSQL 时，服务启动会比对数据库中的声明并重建索引，缺少记录或同版内容冲突会报告具体条目。未配置连接串时，独立联调入口只装配平台版本服务。允许、拒绝和运行条件的变化由测试装配注入。正式授权源在 M1.6 接入。
+
+模块在自己的目录中返回 `module.Descriptor`，由组合入口选入制品。RPC 绑定使用生成的服务定义，从 proto 读取每个方法的操作类别。服务含 HTTP 映射时传入生成的 HTTP 注册函数，纯 gRPC 服务可以传 `nil`。同一 HTTP 方法下，仅捕获字段名不同的等价路径会在装配时报告冲突。任务声明处理器和类别，事件订阅另有独立订阅标识，贡献声明插槽、标识、版本、顺序和权限点。声明发生变化时提高声明版本，SQL 脚本版本独立递增。[正式清单](cmd/platform/assembly.go) · [公开声明](internal/kernel/module/module.go) · [测试模块](internal/modules/example/descriptor.go)
+
+用 `./dev verify` 检查装配和实际调用，用 `./dev test-postgres` 复验空库、升级、版本冲突和可选模块裁剪。[T1.3.1 验收记录](docs/acceptance/2026-12-09-t1.3.1.md)
 
 ## 初始化与核验时序库
 
@@ -249,7 +266,7 @@ gh run view "$run" --repo "$repo" --log
 
 接口按职责和主版本分包。首个服务定义在 [version.proto](api/proto/things/platform/v1/version.proto)，使用 `things.platform.v1.VersionService/GetVersion`。HTTP 映射为 `GET /api/ui/v1/platform/version`，响应中的 `version`、`commit` 分别来自同一二进制的构建版本和完整提交号。方法使用 [operation.proto](api/proto/things/contract/v1/operation.proto) 中的只读类别。新增 RPC 必须显式选用七种有效类别之一。
 
-修改 proto 后运行以下命令，将更新的 `api/gen` 连同源定义提交。Go 服务绑定、TypeScript 类型与客户端、Python 消息与客户端、OpenAPI 和二进制契约描述分别保存在 `api/gen` 下。HTTP 的 JSON 字段遵循 protobuf JSON 命名。
+修改 proto 后运行以下命令，把生成物与源定义一起提交。公开接口的 Go 服务绑定、TypeScript 类型与客户端、Python 消息与客户端、OpenAPI 和二进制契约描述保存在 `api/gen` 下。可选测试模块的 Go 绑定单独生成到 `internal/modules/example/testapi`。HTTP 的 JSON 字段遵循 protobuf JSON 命名。
 
 ```sh
 ./dev generate
@@ -259,14 +276,14 @@ gh run view "$run" --repo "$repo" --log
 
 联调使用[前端示例](web/examples/version.mts)和[运行器示例](runner/examples/version.py)。手动查看时先运行 `./dev build`、`./dev serve`，再从另一终端执行 `curl http://127.0.0.1:8000/api/ui/v1/platform/version`。直接运行二进制时可用 `platform server --http-addr 地址 --grpc-addr 地址` 指定监听地址。
 
-本地 `./dev check-api` 默认从与 `origin/main` 的共同祖先读取已提交的描述，干净主干提交也会和其父提交比较。历史里取不到描述时，本地命令使用 `api/baseline/v1.binpb`。断网 CI 使用 PR 目标提交或本次推送前的主干提交。首次向 T1.1.1 主干引入接口时，CI 按已验收首版的 SHA-256 核验入库基线，即使合并时压缩了功能分支历史也可复验。后续提交必须能从目标历史读取描述。常规生成命令只更新 `api/gen`。可用 `THINGS_API_BASE_REF=<已验收提交> ./dev check-api` 明确指定比较对象。
+本地 `./dev check-api` 默认从与 `origin/main` 的共同祖先读取已提交的公开接口描述，干净主干提交也会和其父提交比较。历史里取不到描述时，本地命令使用 `api/baseline/v1.binpb`。断网 CI 使用 PR 目标提交或本次推送前的主干提交。首次向 T1.1.1 主干引入接口时，CI 按已验收首版的 SHA-256 核验入库基线，即使合并时压缩了功能分支历史也可复验。后续提交必须能从目标历史读取描述。可用 `THINGS_API_BASE_REF=<已验收提交> ./dev check-api` 明确指定比较对象。
 
 ## 工程目录
 
 | 目录 | 职责 |
 |---|---|
 | `cmd/platform` | 平台唯一的可执行入口，解析命令并输出结果 |
-| `internal/kernel` | 必装模块。当前向模块公开的包是 `internal/kernel/buildinfo`，调用 `Current()` 可取得与命令行相同的版本和提交号 |
+| `internal/kernel` | 五个必装模块和注册表。向模块公开 `internal/kernel/module` 声明契约和 `internal/kernel/buildinfo` 构建身份 |
 | `internal/modules` | 可选模块。当前的 `example` 是供开发者复制和测试的分层样板 |
 | `internal/gateway` | 设备接入前置，其代码独立于内核和业务模块 |
 | `internal/infra` | 基础设施接口和实现 |
@@ -280,7 +297,7 @@ gh run view "$run" --repo "$repo" --log
 
 样板按编码查找显示名。`service` 将调用交给用例，`biz` 定义用例、所需的查询接口和未知编码错误，`data` 用内存映射实现该接口。测试负责将实现传给服务，覆盖已知和未知编码。平台入口不装配测试模块。
 
-1. 在独立检出里运行 `cp -R internal/modules/example internal/modules/trial`。
+1. 在独立检出里运行 `mkdir -p internal/modules/trial`，然后执行 `cp -R internal/modules/example/biz internal/modules/example/data internal/modules/example/service internal/modules/trial/`，得到独立的分层样板。示例协议和生成物由原测试装配管理。
 2. 打开新目录的 `service/service.go` 和 `service/service_test.go`，将导入路径中的 `/internal/modules/example/` 替换为 `/internal/modules/trial/`。把新测试中的一个编码和期望显示名改成自己的值。
 3. 执行 `./dev fmt` 和 `./dev verify`。测试输出中应出现 `ok` 和新包路径 `github.com/WenshuaiDev/things/internal/modules/trial/service`。日常新增模块沿用同一入口。
 4. 核验反例时，在新模块保留一处可编译的 Go 格式差异，执行 `./dev check`，应返回非零并列出文件。再执行 `./dev fmt` 和 `./dev check`，检查应通过。
@@ -296,6 +313,6 @@ gh run view "$run" --repo "$repo" --log
 | 平台版本 | 根目录 `VERSION` 是单一来源，采用 `主.次.补丁` 和可选预发行标识。构建时写入程序 |
 | Git 提交号 | 来自本次检出的 `HEAD`，构建时写入程序。交付人员可以脱离源码和 Git 查询 |
 | 插件契约版本 | 表示内核与插件接口的兼容性，供清单的 `kernel_api` 声明范围。首份契约发布时单独定版 |
-| 数据库结构版本 | PostgreSQL 首版为 `platform-base=1`，进度和脚本摘要记录在 `platform.migration_history`。ClickHouse 首版为 `timeseries=1`，每个节点在专用库的 `timeseries_migrations` 记录本节点的脚本、摘要及完成时间 |
+| 数据库结构版本 | PostgreSQL 当前为 `platform-base=2`，其余四个必装模块为 1。进度和脚本摘要记录在 `platform.migration_history`。ClickHouse 首版为 `timeseries=1`，每个节点在专用库的 `timeseries_migrations` 记录本节点的脚本、摘要及完成时间 |
 
 项目的业务设计、技术决策和任务验收依据分别见[系统设计方案](docs/design/00-system-solution.md)、[技术栈与系统架构](docs/design/01-system-architecture.md)、[工程底座计划](docs/plan/p1-foundation.md)。

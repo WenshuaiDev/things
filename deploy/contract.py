@@ -21,7 +21,7 @@ SCHEMA = GENERATED / "schema.binpb"
 FIRST_BASELINE = Path("api/baseline/v1.binpb")
 
 
-def generate(out):
+def generate(out, fixture_out):
     for directory in ("go", "python", "typescript", "openapi"):
         (out / directory).mkdir(parents=True)
     sources = sorted(p.relative_to(PROTO).as_posix() for p in PROTO.rglob("*.proto"))
@@ -49,6 +49,14 @@ def generate(out):
             f"--openapi_out={out / 'openapi'}",
             *services,
         ], check=True)
+    fixture = Path("internal/modules/example")
+    fixture_out.mkdir()
+    go_module = "github.com/WenshuaiDev/things/internal/modules/example/testapi"
+    subprocess.run([
+        *protoc, f"-I{fixture / 'proto'}",
+        *(f"--{tool}_out=module={go_module}:{fixture_out}" for tool in ("go", "go-grpc", "go-http")),
+        "things/test/v1/example.proto",
+    ], check=True)
     return sources
 
 
@@ -118,23 +126,23 @@ def files(root):
     return {p.relative_to(root) for p in root.rglob("*") if p.is_file()}
 
 
-def sync_products(out, check):
-    expected, stored = files(out), files(GENERATED)
+def sync_products(out, check, destination=GENERATED):
+    expected, stored = files(out), files(destination)
     changed = {p for p in expected & stored
-               if not filecmp.cmp(out / p, GENERATED / p, shallow=False)}
+               if not filecmp.cmp(out / p, destination / p, shallow=False)}
     if check:
         differences = sorted((expected ^ stored) | changed)
         if differences:
-            raise SystemExit("Generated output differs:\n" + "\n".join(str(GENERATED / p) for p in differences))
+            raise SystemExit("Generated output differs:\n" + "\n".join(str(destination / p) for p in differences))
         print(f"All {len(expected)} generated files match.")
         return
     for p in sorted((expected - stored) | changed):
-        dest = GENERATED / p
+        dest = destination / p
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(out / p, dest)
     for p in sorted(stored - expected):
-        (GENERATED / p).unlink()
-    print(f"Generated {len(expected)} files in {GENERATED}.")
+        (destination / p).unlink()
+    print(f"Generated {len(expected)} files in {destination}.")
 
 
 def main():
@@ -144,10 +152,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="things-contract-") as scratch:
         tmp = Path(scratch)
         out = tmp / "gen"
-        sources = generate(out)
+        fixture_out = tmp / "fixture"
+        sources = generate(out, fixture_out)
         if check:
             check_contract(sources, out, tmp)
         sync_products(out, check)
+        sync_products(fixture_out, check, Path("internal/modules/example/testapi"))
 
 
 if __name__ == "__main__":

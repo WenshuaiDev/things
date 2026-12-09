@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package things.test.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "things/contract/v1/operation.proto";
+
+option go_package = "github.com/WenshuaiDev/things/internal/modules/example/testapi;testapi";
+
+// Only test assemblies link these services.
+service ExampleService {
+  rpc Lookup(LabelRequest) returns (LabelReply) {
+    option (google.api.http) = { get: "/test/v1/labels/{code}" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
+message LabelRequest { string code = 1; }
+message LabelReply { string name = 1; }
+
+// Assembled alongside ExampleService only to verify that the router rejects
+// identical matches even when the request fields have different names.
+service AliasService {
+  rpc Lookup(LabelReply) returns (LabelReply) {
+    option (google.api.http) = { get: "/test/v1/labels/{name}" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
+service InternalProbe {
+  rpc Check(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
+// These handlers stand in for the later account and license workflows.
+service RecoveryService {
+  rpc Apply(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (google.api.http) = { post: "/test/v1/license/apply" body: "*" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_SYSTEM_MAINTENANCE;
+  }
+  rpc Import(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (google.api.http) = { post: "/test/v1/license/import" body: "*" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_SYSTEM_MAINTENANCE;
+  }
+  rpc Login(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (google.api.http) = { post: "/test/v1/login" body: "*" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_SESSION;
+  }
+  rpc Configure(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (google.api.http) = { post: "/test/v1/configure" body: "*" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_CONFIGURATION_CHANGE;
+  }
+}

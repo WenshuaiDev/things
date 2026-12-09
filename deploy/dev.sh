@@ -50,6 +50,12 @@ check_code() {
 check_layers() {
     go list -f '{{range .Imports}}{{$.ImportPath}} {{.}}{{"\n"}}{{end}}' ./... |
         awk -v prefix="$module/internal/" -f deploy/check-layers.awk
+    local release_packages
+    release_packages=$(go list -deps ./cmd/platform)
+    if awk -v example="$module/internal/modules/example" '$0 == example || index($0, example "/") == 1 { found=1 } END { exit !found }' <<<"$release_packages"; then
+        echo "The release executable links the test example module." >&2
+        return 1
+    fi
 }
 
 check() {
