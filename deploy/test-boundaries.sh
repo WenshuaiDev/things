@@ -72,6 +72,8 @@ ALTER TABLE platform.registry_entries ADD COLUMN example_id integer,
     "example" /* target */ .boundary_target(id);
 SQL
 reject "$migration:3: kernel schema platform references optional schema example"
+echo "COMMENT ON SCHEMA example IS 'Optional catalog';" > "$migration"
+reject "$migration:1: kernel schema platform references optional schema example"
 cat > "$migration" <<'SQL'
 CREATE TABLE platform.boundary_source (id integer REFERENCES EXAMPLE.boundary_target);
 SQL
@@ -93,6 +95,7 @@ cat > "$migration" <<'SQL'
 /* nested /* example.fake */ comment */ SELECT 'example.boundary_target';
 SELECT $description$example.boundary_target$description$;
 SELECT kind FROM platform.registry_entries;
+COMMENT ON SCHEMA platform IS 'Core catalog for example records';
 SQL
 python3 deploy/boundaries.py
 rm "$migration" "$target"

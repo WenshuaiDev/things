@@ -314,7 +314,7 @@ func delivery(ch *amqp.Channel, d amqp.Delivery) m.Delivery {
 	failures, _ := d.Headers["x-delivery-count"].(int64)
 	reason, _ := d.Headers["x-first-death-reason"].(string)
 	return m.Delivery{
-		Message: m.Message{ID: d.MessageId, Body: d.Body},
+		Message: m.Message{ID: d.MessageId, Body: d.Body}, RoutingKey: d.RoutingKey,
 		Attempt: 1 + failures, Reason: reason,
 		Ack:   func() error { return settle(false) },
 		Retry: func() error { return settle(true) },

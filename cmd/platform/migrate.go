@@ -88,10 +88,7 @@ func migrateDatabase(ctx context.Context, assembly *registry.Assembly, check boo
 		fmt.Fprintf(stdout, "schema matches: %s\n", plan.Versions())
 		return nil
 	}
-	count, err := plan.Apply(ctx, db.SQL())
-	if err == nil {
-		err = assembly.Install(ctx, db)
-	}
+	count, err := assembly.Migrate(ctx, db)
 	if err != nil {
 		return fmt.Errorf("applied=%d: %w", count, err)
 	}

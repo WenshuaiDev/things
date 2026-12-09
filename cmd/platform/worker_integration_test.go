@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -48,6 +49,13 @@ func TestWorkerBindings(t *testing.T) {
 	defer queues.Close()
 	const task, subscription, event = "example.lookup", "example.labels", "labels.changed"
 	policy := messaging.RetryPolicy{Retries: 2, MinDelay: 20 * time.Millisecond, MaxDelay: 80 * time.Millisecond}
+	longName := strings.Repeat("a", 96)
+	if err := queues.DeclareTask(ctx, longName, policy); err != nil {
+		t.Fatal(err)
+	}
+	if err := queues.Bind(ctx, longName, longName); err != nil {
+		t.Fatal(err)
+	}
 	if err := queues.DeclareTask(ctx, task, policy); err != nil {
 		t.Fatal(err)
 	}
@@ -56,10 +64,7 @@ func TestWorkerBindings(t *testing.T) {
 	}
 	handled := make(chan string, 4)
 	assembly := mustAssemble(t, exampleAssembly(func(value string) { handled <- value }))
-	if _, err := assembly.Migrations().Apply(ctx, db.SQL()); err != nil {
-		t.Fatal(err)
-	}
-	if err := assembly.Install(ctx, db); err != nil {
+	if _, err := assembly.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
 	logFile := filepath.Join(t.TempDir(), "worker.log")
@@ -68,10 +73,10 @@ func TestWorkerBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	start := func(conditions registry.Conditions) (*role, func()) {
+	start := func(edition *registry.Assembly, conditions registry.Conditions) (*role, func()) {
 		t.Helper()
 		r := newRole("worker", slog.New(slog.NewJSONHandler(f, nil)))
-		if err := r.configure(o, assembly, conditions); err != nil {
+		if err := r.configure(o, edition, conditions); err != nil {
 			t.Fatal(err)
 		}
 		p := processes{roles: []*role{r}}
@@ -89,7 +94,7 @@ func TestWorkerBindings(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-	disabled, stop := start(registry.Conditions{})
+	disabled, stop := start(assembly, registry.Conditions{})
 	awaitReady(disabled)
 	publishPair := func(prefix string) {
 		t.Helper()
@@ -122,7 +127,8 @@ func TestWorkerBindings(t *testing.T) {
 	}
 	stop()
 	o.settings["rabbitmq_amqp_url"] = os.Getenv("THINGS_TEST_RECEIVER_AMQP")
-	active, stop := start(registry.Conditions{ValidLicense: true, Granted: map[string]bool{"example": true}, Ready: map[string]bool{"example-runner": true, "catalog-runtime": true}})
+	conditions := registry.Conditions{ValidLicense: true, Granted: map[string]bool{"example": true}, Ready: map[string]bool{"example-runner": true, "catalog-runtime": true}}
+	active, stop := start(assembly, conditions)
 	for {
 		s := active.status()
 		if !s.Ready && s.Dependencies["rabbitmq_amqp"].Up && s.Dependencies["task_consumer."+task].Failures > 0 && s.Dependencies["event_consumer."+subscription].Failures > 0 {
@@ -257,4 +263,75 @@ func TestWorkerBindings(t *testing.T) {
 		}
 	}
 	t.Log("module disabled or broker read denied: 2 retained, 0 consumers; read granted: ready, task and event acknowledged; missing queue: unready, restored: ready; drained: 0 queued, 0 consumers")
+	t.Run("retained-event-upgrade", func(t *testing.T) {
+		const newEvent, newID = "labels.removed", "example.removals"
+		publish := func(key, id string) {
+			t.Helper()
+			if err := queues.Publish(ctx, key, messaging.Message{ID: id, Body: []byte("P01")}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		publish(event, "before-upgrade")
+		if err := ch.QueueUnbind("things.sub."+subscription, event, "things.events", nil); err != nil {
+			t.Fatal(err)
+		}
+		mods := exampleAssembly(func(value string) { handled <- "new " + value })
+		next := &mods[len(mods)-1]
+		next.Version = "2"
+		next.Subscriptions[0].Event = newEvent
+		conflict := mustAssemble(t, mods)
+		if n, err := conflict.Migrate(ctx, db); n != 0 || err == nil || !strings.Contains(err.Error(), subscription) || !strings.Contains(err.Error(), event) {
+			t.Fatalf("reused subscription applied=%d: %v", n, err)
+		}
+		if state, err := ch.QueueInspect("things.sub." + subscription); err != nil || state.Messages != 1 || state.Consumers != 0 {
+			t.Fatalf("retained before-upgrade message: %+v %v", state, err)
+		}
+		// Simulate a previously published incompatible edition receiving the
+		// actual old delivery. It must release it for the original consumer.
+		legacy := newRole("worker", slog.Default())
+		legacy.index.Store(conflict.Compiled(conditions))
+		peer, err := queues.Events(ctx, subscription)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer peer.Close()
+		msg, err := peer.Next(ctx)
+		if err != nil || msg.ID != "before-upgrade" || msg.RoutingKey != event {
+			t.Fatalf("retained event %s key %s: %v", msg.ID, msg.RoutingKey, err)
+		}
+		if err := legacy.dispatch(ctx, registry.WorkerBinding{ID: subscription, Event: newEvent}, msg); !errors.Is(err, errEventMismatch) {
+			t.Fatalf("unexpected dispatch: %v", err)
+		}
+		if err := peer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		next.Subscriptions[0].ID = newID
+		corrected := mustAssemble(t, mods)
+		if n, err := corrected.Migrate(ctx, db); n != 0 || err != nil {
+			t.Fatalf("new subscription identity applied=%d: %v", n, err)
+		}
+		if err := queues.Bind(ctx, newID, newEvent); err != nil {
+			t.Fatal(err)
+		}
+		publish(newEvent, "after-upgrade")
+		for _, stage := range []struct {
+			edition  *registry.Assembly
+			want, id string
+		}{{assembly, "North", subscription}, {corrected, "new North", newID}} {
+			worker, stop := start(stage.edition, conditions)
+			awaitReady(worker)
+			select {
+			case got := <-handled:
+				if got != stage.want {
+					t.Fatalf("handler got %q, want %q", got, stage.want)
+				}
+			case <-ctx.Done():
+				t.Fatal("retained event did not reach its own handler")
+			}
+			stop()
+			if state, err := ch.QueueInspect("things.sub." + stage.id); err != nil || state.Messages != 0 {
+				t.Fatalf("queue %s after acknowledgment: %+v %v", stage.id, state, err)
+			}
+		}
+	})
 }

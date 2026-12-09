@@ -126,6 +126,414 @@ var ExampleService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	Summary_Latest_FullMethodName = "/things.test.v1.Summary/Latest"
+)
+
+// SummaryClient is the client API for Summary service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type SummaryClient interface {
+	Latest(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*LabelReply, error)
+}
+
+type summaryClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewSummaryClient(cc grpc.ClientConnInterface) SummaryClient {
+	return &summaryClient{cc}
+}
+
+func (c *summaryClient) Latest(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*LabelReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LabelReply)
+	err := c.cc.Invoke(ctx, Summary_Latest_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SummaryServer is the server API for Summary service.
+// All implementations must embed UnimplementedSummaryServer
+// for forward compatibility.
+type SummaryServer interface {
+	Latest(context.Context, *emptypb.Empty) (*LabelReply, error)
+	mustEmbedUnimplementedSummaryServer()
+}
+
+// UnimplementedSummaryServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedSummaryServer struct{}
+
+func (UnimplementedSummaryServer) Latest(context.Context, *emptypb.Empty) (*LabelReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Latest not implemented")
+}
+func (UnimplementedSummaryServer) mustEmbedUnimplementedSummaryServer() {}
+func (UnimplementedSummaryServer) testEmbeddedByValue()                 {}
+
+// UnsafeSummaryServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to SummaryServer will
+// result in compilation errors.
+type UnsafeSummaryServer interface {
+	mustEmbedUnimplementedSummaryServer()
+}
+
+func RegisterSummaryServer(s grpc.ServiceRegistrar, srv SummaryServer) {
+	// If the following call panics, it indicates UnimplementedSummaryServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&Summary_ServiceDesc, srv)
+}
+
+func _Summary_Latest_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SummaryServer).Latest(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Summary_Latest_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SummaryServer).Latest(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// Summary_ServiceDesc is the grpc.ServiceDesc for Summary service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var Summary_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "things.test.v1.Summary",
+	HandlerType: (*SummaryServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Latest",
+			Handler:    _Summary_Latest_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "things/test/v1/example.proto",
+}
+
+const (
+	SiteSummary_Latest_FullMethodName = "/things.test.v1.SiteSummary/Latest"
+)
+
+// SiteSummaryClient is the client API for SiteSummary service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type SiteSummaryClient interface {
+	Latest(ctx context.Context, in *SiteLabelRequest, opts ...grpc.CallOption) (*LabelReply, error)
+}
+
+type siteSummaryClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewSiteSummaryClient(cc grpc.ClientConnInterface) SiteSummaryClient {
+	return &siteSummaryClient{cc}
+}
+
+func (c *siteSummaryClient) Latest(ctx context.Context, in *SiteLabelRequest, opts ...grpc.CallOption) (*LabelReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LabelReply)
+	err := c.cc.Invoke(ctx, SiteSummary_Latest_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SiteSummaryServer is the server API for SiteSummary service.
+// All implementations must embed UnimplementedSiteSummaryServer
+// for forward compatibility.
+type SiteSummaryServer interface {
+	Latest(context.Context, *SiteLabelRequest) (*LabelReply, error)
+	mustEmbedUnimplementedSiteSummaryServer()
+}
+
+// UnimplementedSiteSummaryServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedSiteSummaryServer struct{}
+
+func (UnimplementedSiteSummaryServer) Latest(context.Context, *SiteLabelRequest) (*LabelReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Latest not implemented")
+}
+func (UnimplementedSiteSummaryServer) mustEmbedUnimplementedSiteSummaryServer() {}
+func (UnimplementedSiteSummaryServer) testEmbeddedByValue()                     {}
+
+// UnsafeSiteSummaryServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to SiteSummaryServer will
+// result in compilation errors.
+type UnsafeSiteSummaryServer interface {
+	mustEmbedUnimplementedSiteSummaryServer()
+}
+
+func RegisterSiteSummaryServer(s grpc.ServiceRegistrar, srv SiteSummaryServer) {
+	// If the following call panics, it indicates UnimplementedSiteSummaryServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&SiteSummary_ServiceDesc, srv)
+}
+
+func _SiteSummary_Latest_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SiteLabelRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SiteSummaryServer).Latest(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SiteSummary_Latest_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SiteSummaryServer).Latest(ctx, req.(*SiteLabelRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// SiteSummary_ServiceDesc is the grpc.ServiceDesc for SiteSummary service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var SiteSummary_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "things.test.v1.SiteSummary",
+	HandlerType: (*SiteSummaryServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Latest",
+			Handler:    _SiteSummary_Latest_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "things/test/v1/example.proto",
+}
+
+const (
+	SiteLabels_Lookup_FullMethodName = "/things.test.v1.SiteLabels/Lookup"
+)
+
+// SiteLabelsClient is the client API for SiteLabels service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type SiteLabelsClient interface {
+	Lookup(ctx context.Context, in *SiteLabelRequest, opts ...grpc.CallOption) (*LabelReply, error)
+}
+
+type siteLabelsClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewSiteLabelsClient(cc grpc.ClientConnInterface) SiteLabelsClient {
+	return &siteLabelsClient{cc}
+}
+
+func (c *siteLabelsClient) Lookup(ctx context.Context, in *SiteLabelRequest, opts ...grpc.CallOption) (*LabelReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LabelReply)
+	err := c.cc.Invoke(ctx, SiteLabels_Lookup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SiteLabelsServer is the server API for SiteLabels service.
+// All implementations must embed UnimplementedSiteLabelsServer
+// for forward compatibility.
+type SiteLabelsServer interface {
+	Lookup(context.Context, *SiteLabelRequest) (*LabelReply, error)
+	mustEmbedUnimplementedSiteLabelsServer()
+}
+
+// UnimplementedSiteLabelsServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedSiteLabelsServer struct{}
+
+func (UnimplementedSiteLabelsServer) Lookup(context.Context, *SiteLabelRequest) (*LabelReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Lookup not implemented")
+}
+func (UnimplementedSiteLabelsServer) mustEmbedUnimplementedSiteLabelsServer() {}
+func (UnimplementedSiteLabelsServer) testEmbeddedByValue()                    {}
+
+// UnsafeSiteLabelsServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to SiteLabelsServer will
+// result in compilation errors.
+type UnsafeSiteLabelsServer interface {
+	mustEmbedUnimplementedSiteLabelsServer()
+}
+
+func RegisterSiteLabelsServer(s grpc.ServiceRegistrar, srv SiteLabelsServer) {
+	// If the following call panics, it indicates UnimplementedSiteLabelsServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&SiteLabels_ServiceDesc, srv)
+}
+
+func _SiteLabels_Lookup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SiteLabelRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SiteLabelsServer).Lookup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SiteLabels_Lookup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SiteLabelsServer).Lookup(ctx, req.(*SiteLabelRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// SiteLabels_ServiceDesc is the grpc.ServiceDesc for SiteLabels service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var SiteLabels_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "things.test.v1.SiteLabels",
+	HandlerType: (*SiteLabelsServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Lookup",
+			Handler:    _SiteLabels_Lookup_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "things/test/v1/example.proto",
+}
+
+const (
+	Marker_Read_FullMethodName = "/things.test.v1.Marker/Read"
+)
+
+// MarkerClient is the client API for Marker service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type MarkerClient interface {
+	Read(ctx context.Context, in *MarkerRequest, opts ...grpc.CallOption) (*LabelReply, error)
+}
+
+type markerClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewMarkerClient(cc grpc.ClientConnInterface) MarkerClient {
+	return &markerClient{cc}
+}
+
+func (c *markerClient) Read(ctx context.Context, in *MarkerRequest, opts ...grpc.CallOption) (*LabelReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LabelReply)
+	err := c.cc.Invoke(ctx, Marker_Read_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// MarkerServer is the server API for Marker service.
+// All implementations must embed UnimplementedMarkerServer
+// for forward compatibility.
+type MarkerServer interface {
+	Read(context.Context, *MarkerRequest) (*LabelReply, error)
+	mustEmbedUnimplementedMarkerServer()
+}
+
+// UnimplementedMarkerServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedMarkerServer struct{}
+
+func (UnimplementedMarkerServer) Read(context.Context, *MarkerRequest) (*LabelReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Read not implemented")
+}
+func (UnimplementedMarkerServer) mustEmbedUnimplementedMarkerServer() {}
+func (UnimplementedMarkerServer) testEmbeddedByValue()                {}
+
+// UnsafeMarkerServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to MarkerServer will
+// result in compilation errors.
+type UnsafeMarkerServer interface {
+	mustEmbedUnimplementedMarkerServer()
+}
+
+func RegisterMarkerServer(s grpc.ServiceRegistrar, srv MarkerServer) {
+	// If the following call panics, it indicates UnimplementedMarkerServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&Marker_ServiceDesc, srv)
+}
+
+func _Marker_Read_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MarkerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MarkerServer).Read(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Marker_Read_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MarkerServer).Read(ctx, req.(*MarkerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// Marker_ServiceDesc is the grpc.ServiceDesc for Marker service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var Marker_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "things.test.v1.Marker",
+	HandlerType: (*MarkerServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Read",
+			Handler:    _Marker_Read_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "things/test/v1/example.proto",
+}
+
+const (
 	AliasService_Lookup_FullMethodName = "/things.test.v1.AliasService/Lookup"
 )
 

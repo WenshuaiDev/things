@@ -19,6 +19,47 @@ service ExampleService {
 message LabelRequest { string code = 1; }
 message LabelReply { string name = 1; }
 
+service Summary {
+  rpc Latest(google.protobuf.Empty) returns (LabelReply) {
+    option (google.api.http) = { get: "/test/v1/labels/latest" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
+message SiteLabelRequest {
+  string site = 1;
+  string code = 2;
+}
+
+service SiteSummary {
+  rpc Latest(SiteLabelRequest) returns (LabelReply) {
+    option (google.api.http) = {
+      get: "/test/v1/sites/{site}/labels/latest"
+      additional_bindings { get: "/test/v1/{site}/latest" }
+      additional_bindings { get: "/test/v1/summaries/{site=sites/*}:latest" }
+    };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
+service SiteLabels {
+  rpc Lookup(SiteLabelRequest) returns (LabelReply) {
+    option (google.api.http) = { get: "/test/v1/sites/{site}/labels/{code}" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
+// The locked HTTP generator leaves an explicit pattern on a one-letter field
+// untranslated. Assembly checks the generated router against this annotation.
+message MarkerRequest { string x = 1; }
+
+service Marker {
+  rpc Read(MarkerRequest) returns (LabelReply) {
+    option (google.api.http) = { get: "/test/v1/markers/{x=fixed}" };
+    option (things.contract.v1.operation_category) = OPERATION_CATEGORY_READ_ONLY;
+  }
+}
+
 // Assembled alongside ExampleService only to verify that the router rejects
 // identical matches even when the request fields have different names.
 service AliasService {

@@ -31,6 +31,7 @@ func (r *role) configure(o startOptions, assembly *registry.Assembly, conditions
 		}
 		r.add("local_rules", false, local.CheckRules)
 		r.add("spool", false, local.CheckSpool)
+		r.add("backlog", true, local.CheckBacklog)
 		r.backlog = local.PendingSegments
 	} else {
 		cfg, err := postgres.ConfigFrom(r.name, s.lookup)

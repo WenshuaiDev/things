@@ -95,6 +95,16 @@ def check(phase):
         ready("gateway", False, reason="invalid local rules")
     elif phase == "readonly":
         ready("readonly", False, reason="spool is not writable")
+    elif phase.startswith("spool-"):
+        writable = phase != "spool-unwritable"
+        visible = phase != "spool-hidden"
+        state, = ready("spool", writable)
+        deps = state["dependencies"]
+        assert deps["spool"]["up"] is writable and deps["backlog"]["up"] is visible, state
+        assert deps["backlog"]["required"] is False and deps["rabbitmq_stream"]["up"] is False, state
+        assert state.get("pending_segments") == (1 if visible else None), state
+        metrics = get("spool", "/roles/gateway/metrics")[2]
+        assert ('things_gateway_pending_segments{role="gateway"}' in metrics) is visible, metrics
     elif phase == "all":
         for name in ("api", "pipeline", "worker", "gateway", "combined", "background"):
             statuses = ready(name, True)

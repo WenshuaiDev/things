@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/WenshuaiDev/things/internal/infra/messaging"
@@ -10,6 +11,8 @@ import (
 	"github.com/WenshuaiDev/things/internal/infra/rabbitmq"
 	"github.com/WenshuaiDev/things/internal/kernel/registry"
 )
+
+var errEventMismatch = errors.New("unexpected event routing key")
 
 func receiverName(b registry.WorkerBinding) string {
 	if b.Event == "" {
@@ -69,10 +72,18 @@ func (r *role) consume(ctx context.Context, endpoint string, b registry.WorkerBi
 			r.setDependency(name, true, false, "receiver stopped", false)
 			continue
 		}
-		r.setDependency(name, true, false, "AMQP consumer registration or session unavailable", true)
+		reason := "AMQP consumer registration or session unavailable"
+		delay := interval
+		if errors.Is(err, errEventMismatch) {
+			reason = err.Error()
+			// Closing the receiver returned the unacknowledged delivery. Give
+			// its original consumer time to take it before probing again.
+			delay = max(interval, 5*time.Second)
+		}
+		r.setDependency(name, true, false, reason, true)
 		select {
 		case <-ctx.Done():
-		case <-time.After(interval):
+		case <-time.After(delay):
 		}
 	}
 }
@@ -164,7 +175,10 @@ func (r *role) dispatch(ctx context.Context, b registry.WorkerBinding, d messagi
 		work = observability.WithIDs(work, observability.IDs{Task: d.ID})
 		err = index.RunTask(work, b.ID, d.Body)
 	} else {
-		err = index.Deliver(work, b.ID, b.Event, d.Body)
+		if d.RoutingKey != b.Event {
+			return fmt.Errorf("%w for subscription %s: got %q, expected %q", errEventMismatch, b.ID, d.RoutingKey, b.Event)
+		}
+		err = index.Deliver(work, b.ID, d.RoutingKey, d.Body)
 	}
 	log := observability.Logger(work, r.log)
 	if work.Err() != nil {

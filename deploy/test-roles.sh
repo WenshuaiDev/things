@@ -66,6 +66,13 @@ EOF
     launch_core background pipeline,worker
     launch_gateway gateway rw
     launch_gateway readonly ro
+    helper spool --user 65534:65534 --tmpfs /local:rw,uid=65534,gid=65534,mode=0700 \
+        -e THINGS_GATEWAY_RULES_FILE=/local/rules.json -e THINGS_GATEWAY_SPOOL_DIR=/local/spool \
+        -e THINGS_RABBITMQ_STREAM_URL=rabbitmq-stream://guest:guest@localhost:5552 "$image" sh -ec '
+        mkdir -m 700 /local/spool
+        touch /local/spool/one.pending
+        echo "{\"version\":1,\"channels\":[{\"id\":\"inlet\",\"protocol\":\"tcp\"}]}" > /local/rules.json
+        exec /app/platform gateway --internal-addr 0.0.0.0:9100' >/dev/null
     launch_core waiting worker
     printf 'Role executable SHA-256: '
     docker exec "$project-observe" sha256sum /app/platform
@@ -73,6 +80,14 @@ EOF
     run_tool -e THINGS_TEST_ROLE_RPC=waiting "$image" ./postgres.test -test.run '^TestRoleRPC$' -test.v
     observe local
     observe readonly
+    observe spool-visible
+    docker exec "$project-spool" chmod 0300 /local/spool
+    observe spool-hidden
+    docker exec "$project-spool" chmod 0500 /local/spool
+    observe spool-unwritable
+    docker exec "$project-spool" chmod 0700 /local/spool
+    observe spool-visible
+    stop_role spool
     observe waiting
     stop_role waiting
     stop_role readonly

@@ -2,7 +2,11 @@ package module
 
 import (
 	"fmt"
+	"path"
 	"reflect"
+	"regexp"
+	"slices"
+	"strings"
 
 	contract "github.com/WenshuaiDev/things/api/gen/go/things/contract/v1"
 	khttp "github.com/go-kratos/kratos/v3/transport/http"
@@ -85,7 +89,58 @@ func (s Service) Routes() ([]Route, error) {
 		}
 		routes = append(routes, r)
 	}
+	if s.http != nil {
+		if err := s.checkHTTPRegistrar(routes); err != nil {
+			return nil, err
+		}
+	}
 	return routes, nil
+}
+
+var constrainedCapture = regexp.MustCompile(`\{([^{}=]+)=([^{}]+)\}`)
+
+// Kratos registers a Google path constraint as a Gorilla capture regexp.
+// Inspect the generated registrar before serving. A literal constraint left
+// as "{field=value}" would be a catch-all field named "field=value" in Gorilla.
+func (s Service) checkHTTPRegistrar(routes []Route) error {
+	server := khttp.NewServer()
+	s.http(server)
+	var registered []string
+	if err := server.WalkRoute(func(info khttp.RouteInfo) error {
+		registered = append(registered, info.Method+" "+info.Path)
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, route := range routes {
+		for _, raw := range route.HTTP {
+			method, template, _ := strings.Cut(raw, " ")
+			want := constrainedCapture.ReplaceAllStringFunc(template, func(capture string) string {
+				field, pattern, _ := strings.Cut(capture[1:len(capture)-1], "=")
+				segments := strings.Split(pattern, "/")
+				for i, segment := range segments {
+					switch segment {
+					case "*":
+						segments[i] = "[^/]+"
+					case "**":
+						segments[i] = ".*"
+					default:
+						segments[i] = regexp.QuoteMeta(segment)
+					}
+				}
+				return "{" + field + ":" + strings.Join(segments, "/") + "}"
+			})
+			i := slices.Index(registered, method+" "+path.Clean(want))
+			if i < 0 {
+				return fmt.Errorf("%s: generated HTTP registrar does not implement %q (expected %s %s, registered %q)", route.Operation, raw, method, want, registered)
+			}
+			registered = slices.Delete(registered, i, i+1)
+		}
+	}
+	if len(registered) != 0 {
+		return fmt.Errorf("%s: generated HTTP registrar has undeclared bindings %q", s.Name(), registered)
+	}
+	return nil
 }
 
 func ValidCategory(c contract.OperationCategory) bool {

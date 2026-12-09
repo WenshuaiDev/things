@@ -125,7 +125,7 @@ valkey_url_file: /run/secrets/valkey
 | `api` | 本角色的 PostgreSQL 连接池可读，制品迁移历史、schema 及持久化注册声明匹配 | 开放已装配的 HTTP/gRPC 业务接口，逐次按注册表判断操作权限 |
 | `pipeline` | 同样完成 PostgreSQL 核验，能用运行账号读取原始流、标准流的分区布局，ClickHouse 目标结构正确 | 提供流水线进程。具体解析器与入库消费者由阶段 2 装配 |
 | `worker` | 同样完成 PostgreSQL 核验，Valkey 认证及 PING 成功，AMQP 可用，并成功注册每个已启用任务和订阅的实际消费者 | 处理成功才确认，退出时退回未确认的投递。部分队列缺消费权限时，worker 释放已预取的消息，让健康实例接手，并重试失败的绑定。诊断给出对应队列或绑定，修复后自动恢复。持久任务表、调度和发件箱由 M1.7 交付 |
-| `gateway` | 本地规则有效，暂存目录能实际创建、写入、同步和删除探测文件 | 检查前置专属 Stream 连接。转发连接中断时报告其状态及本地待转发段数，本地接收条件分别计算 |
+| `gateway` | 本地规则有效，暂存目录能实际创建、写入、同步和删除探测文件 | 独立探测 Stream 连接和本地积压。目录枚举失败或超时时，`backlog` 报告原因，待转发段数显示为未知，就绪仍取决于规则和写入 |
 
 三种核心角色的 PostgreSQL 默认连接池上限各为 8，可分别通过 `postgres_api_max_open`、`postgres_pipeline_max_open`、`postgres_worker_max_open` 设置。上表的结构核验使用只读操作。结构落后时，经 `platform migrate` 迁移后，原进程下一轮核验即可恢复。无有效授权时仍可就绪，注册表按操作类别保留降级能力。
 
@@ -162,6 +162,7 @@ export THINGS_POSTGRES_DSN_FILE=/run/secrets/things-postgres-dsn
 |---|---|
 | 空库或版本落后 | `--check` 退出 1，报告模块、当前版本、目标版本和缺少的文件。执行 `migrate` 后再次核验 |
 | 两个命令同时执行 | 后到者在同一个数据库的会话锁上等待，取得锁后重新读取历史 |
+| 已发布的注册声明有冲突 | 安装器在执行新 SQL 前检查条目归属、同版内容和订阅身份。冲突时退出并报告 `applied=0`。会话锁覆盖检查、脚本执行和注册发布 |
 | SQL 执行失败或进程中断 | 每份脚本及其历史记录一起提交。命令报告本次已提交数量或由进程退出，修复失败原因后用同一制品重跑 |
 | 摘要、文件名、模块 schema 或版本顺序有差异 | 停止执行，按报出的模块和文件核对制品与数据库。已发布脚本保留原文，修正结构时追加更高版本。数据库超出制品版本时选用匹配的制品 |
 
@@ -186,7 +187,9 @@ export THINGS_POSTGRES_DSN_FILE=/run/secrets/things-postgres-dsn
 
 当前发行程序在没有有效授权时返回 `degraded: true`，五个必装模块仍提供降级规则允许的操作。版本查询可以通过 CLI、HTTP 和 gRPC 调用。配置 PostgreSQL 时，服务启动会比对数据库中的声明并重建索引，缺少记录或同版内容冲突会报告具体条目。未配置连接串时，独立联调入口只装配平台版本服务。允许、拒绝和运行条件的变化由测试装配注入。正式授权源在 M1.6 接入。
 
-模块在自己的目录中返回 `module.Descriptor`，由组合入口选入制品。RPC 绑定使用生成的服务定义，从 proto 读取每个方法的操作类别。服务含 HTTP 映射时传入生成的 HTTP 注册函数，纯 gRPC 服务可以传 `nil`。同一 HTTP 方法下，仅捕获字段名不同的等价路径会在装配时报告冲突。任务声明处理器和类别，事件订阅另有独立订阅标识，贡献声明插槽、标识、版本、顺序和权限点。声明发生变化时提高声明版本，SQL 脚本版本独立递增。[正式清单](cmd/platform/assembly.go) · [公开声明](internal/kernel/module/module.go) · [测试模块](internal/modules/example/descriptor.go)
+模块在自己的目录中返回 `module.Descriptor`，由组合入口选入制品。RPC 绑定使用生成的服务定义，从 proto 读取每个方法的操作类别。服务含 HTTP 映射时传入生成的 HTTP 注册函数，纯 gRPC 服务可以传 `nil`。装配会核对生成的 HTTP 注册函数与 proto 声明。对于同一 HTTP 方法，只要两个路径模板能匹配同一个实际请求，就会报告涉及的两个模块、方法和路径。任务声明处理器和类别，贡献声明插槽、标识、版本、顺序和权限点。声明发生变化时提高声明版本，SQL 脚本版本独立递增。[正式清单](cmd/platform/assembly.go) · [公开声明](internal/kernel/module/module.go) · [测试模块](internal/modules/example/descriptor.go)
+
+任务 ID、订阅 ID 和事件键最长 96 个 ASCII 字节。订阅 ID 对应持久队列，发布后固定所属模块和事件键。升级时若要改订其他事件，使用新的订阅 ID 建立绑定，让原消费者处理完旧队列中的消息，再退役原订阅。worker 核对投递的实际事件键，发现错配会报告订阅并退回未确认的投递。
 
 用 `./dev verify` 检查装配和实际调用，用 `./dev test-postgres` 复验空库、升级、版本冲突和可选模块裁剪。[T1.3.1 验收记录](docs/acceptance/2026-12-09-t1.3.1.md)
 
