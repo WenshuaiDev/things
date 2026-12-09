@@ -51,6 +51,9 @@ func requestContext(ctx context.Context) context.Context {
 func apiServers(httpAddr, grpcAddr string, mount *registry.Registry, r *role, standalone bool) (*khttp.Server, *kgrpc.Server) {
 	enter := func(ctx context.Context, op string) (context.Context, func(), error) {
 		ctx = requestContext(ctx)
+		if standalone && op != platformv1.OperationVersionServiceGetVersion {
+			return ctx, nil, kerrors.NotFound("STANDALONE", "only build identity is available without PostgreSQL")
+		}
 		ctx, leave, err := r.admit(ctx)
 		if err != nil {
 			return ctx, nil, kerrors.ServiceUnavailable("ROLE_NOT_READY", "api is not ready")

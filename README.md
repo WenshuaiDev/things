@@ -123,7 +123,7 @@ valkey_url_file: /run/secrets/valkey
 |---|---|---|
 | `api` | 本角色的 PostgreSQL 连接池可读，制品迁移历史、schema 及持久化注册声明匹配 | 开放已装配的 HTTP/gRPC 业务接口，逐次按注册表判断操作权限 |
 | `pipeline` | 同样完成 PostgreSQL 核验，能用运行账号读取原始流、标准流的分区布局，ClickHouse 目标结构正确 | 提供流水线进程。具体解析器与入库消费者由阶段 2 装配 |
-| `worker` | 同样完成 PostgreSQL 核验，能建立 AMQP 通道，Valkey 认证及 PING 成功 | 消费已启用模块声明且已配置队列的任务和订阅。处理成功才确认，退出时退回未确认的投递。持久任务表、调度和发件箱由 M1.7 交付 |
+| `worker` | 同样完成 PostgreSQL 核验，能建立 AMQP 通道并被动查询已启用处理器的队列，Valkey 认证及 PING 成功 | 消费模块声明的任务和订阅。处理成功才确认，退出时退回未确认的投递。缺少活动队列会报告其名称，补齐后自动恢复。持久任务表、调度和发件箱由 M1.7 交付 |
 | `gateway` | 本地规则有效，暂存目录能实际创建、写入、同步和删除探测文件 | 检查前置专属 Stream 连接。转发连接中断时报告其状态及本地待转发段数，本地接收条件分别计算 |
 
 三种核心角色的 PostgreSQL 默认连接池上限各为 8，可分别通过 `postgres_api_max_open`、`postgres_pipeline_max_open`、`postgres_worker_max_open` 设置。上表的结构核验使用只读操作。结构落后时，经 `platform migrate` 迁移后，原进程下一轮核验即可恢复。无有效授权时仍可就绪，注册表按操作类别保留降级能力。

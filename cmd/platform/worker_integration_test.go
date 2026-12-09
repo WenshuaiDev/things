@@ -47,7 +47,8 @@ func TestWorkerBindings(t *testing.T) {
 	}
 	defer queues.Close()
 	const task, subscription, event = "example.lookup", "example.labels", "labels.changed"
-	if err := queues.DeclareTask(ctx, task, messaging.RetryPolicy{Retries: 2, MinDelay: 20 * time.Millisecond, MaxDelay: 80 * time.Millisecond}); err != nil {
+	policy := messaging.RetryPolicy{Retries: 2, MinDelay: 20 * time.Millisecond, MaxDelay: 80 * time.Millisecond}
+	if err := queues.DeclareTask(ctx, task, policy); err != nil {
 		t.Fatal(err)
 	}
 	if err := queues.Bind(ctx, subscription, event); err != nil {
@@ -67,7 +68,7 @@ func TestWorkerBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	start := func(conditions registry.Conditions) func() {
+	start := func(conditions registry.Conditions) (*role, func()) {
 		t.Helper()
 		r := newRole("worker", slog.New(slog.NewJSONHandler(f, nil)))
 		if err := r.configure(o, assembly, conditions); err != nil {
@@ -83,9 +84,9 @@ func TestWorkerBindings(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		return stop
+		return r, stop
 	}
-	stop := start(registry.Conditions{})
+	_, stop := start(registry.Conditions{})
 	if err := queues.Enqueue(ctx, task, messaging.Message{ID: "fixture-task", Body: []byte("P01")}, time.Time{}); err != nil {
 		stop()
 		t.Fatal(err)
@@ -114,7 +115,7 @@ func TestWorkerBindings(t *testing.T) {
 		}
 	}
 	stop()
-	stop = start(registry.Conditions{ValidLicense: true, Granted: map[string]bool{"example": true}, Ready: map[string]bool{"example-runner": true, "catalog-runtime": true}})
+	active, stop := start(registry.Conditions{ValidLicense: true, Granted: map[string]bool{"example": true}, Ready: map[string]bool{"example-runner": true, "catalog-runtime": true}})
 	for range 2 {
 		select {
 		case value := <-handled:
@@ -127,11 +128,42 @@ func TestWorkerBindings(t *testing.T) {
 			t.Fatal("worker did not execute both registered handlers")
 		}
 	}
-	stop()
-	data, err := os.ReadFile(logFile)
-	if err != nil || !strings.Contains(string(data), `"task_id":"fixture-task"`) || !strings.Contains(string(data), `"message_id":"fixture-event"`) {
-		t.Fatalf("missing worker acknowledgements: %s %v", data, err)
+	for {
+		data, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), `"task_id":"fixture-task"`) && strings.Contains(string(data), `"message_id":"fixture-event"`) {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("missing worker acknowledgements: %s", data)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
+	if _, err := ch.QueueDelete("things.task."+task, false, false, false); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		s := active.status()
+		if !s.Ready && strings.Contains(s.Dependencies["rabbitmq_amqp"].Reason, "things.task."+task) {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("missing active queue not reported: %+v", s)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := queues.DeclareTask(ctx, task, policy); err != nil {
+		t.Fatal(err)
+	}
+	for !active.status().Ready {
+		if ctx.Err() != nil {
+			t.Fatalf("queue restoration: %+v", active.status())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	stop()
 	for _, name := range []string{"things.task." + task, "things.sub." + subscription} {
 		// The quorum leader publishes its consumer count after channel closure.
 		for {
@@ -148,5 +180,5 @@ func TestWorkerBindings(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
-	t.Log("unauthorized: 2 retained, 0 consumers; authorized: task and event handled and acknowledged; drained: 0 queued, 0 consumers")
+	t.Log("unauthorized: 2 retained, 0 consumers; authorized: task and event acknowledged; missing queue: unready, restored: ready; drained: 0 queued, 0 consumers")
 }

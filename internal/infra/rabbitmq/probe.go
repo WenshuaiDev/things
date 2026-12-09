@@ -108,7 +108,7 @@ func dialAMQP(ctx, life context.Context, endpoint string, secure *tls.Config) (*
 	return conn, err
 }
 
-func CheckAMQP(ctx context.Context, endpoint string) error {
+func CheckAMQP(ctx context.Context, endpoint string, tasks, subscriptions []string) error {
 	conn, err := dialAMQP(ctx, ctx, endpoint, nil)
 	if err != nil {
 		return errors.New("AMQP authentication or connection unavailable")
@@ -117,6 +117,17 @@ func CheckAMQP(ctx context.Context, endpoint string) error {
 	ch, err := conn.Channel()
 	if err != nil {
 		return errors.New("AMQP channel unavailable")
+	}
+	for _, group := range []struct {
+		prefix string
+		names  []string
+	}{{"things.task.", tasks}, {"things.sub.", subscriptions}} {
+		for _, id := range group.names {
+			queue := group.prefix + id
+			if _, err := ch.QueueInspect(queue); err != nil {
+				return fmt.Errorf("AMQP queue %s unavailable", queue)
+			}
+		}
 	}
 	return ch.Close()
 }

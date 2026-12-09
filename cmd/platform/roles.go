@@ -104,7 +104,25 @@ func (r *role) configure(o startOptions, assembly *registry.Assembly, conditions
 		if err := rabbitmq.ValidateEndpoint(endpoint, false); err != nil {
 			return err
 		}
-		r.add("rabbitmq_amqp", false, func(ctx context.Context) error { return rabbitmq.CheckAMQP(ctx, endpoint) })
+		bindings := assembly.WorkerBindings()
+		r.add("rabbitmq_amqp", false, func(ctx context.Context) error {
+			var tasks, subscriptions []string
+			index := r.index.Load()
+			if len(bindings) > 0 && index == nil {
+				return errors.New("waiting for installed worker bindings")
+			}
+			for _, binding := range bindings {
+				if !index.AllowsWork(binding) {
+					continue
+				}
+				if binding.Event == "" {
+					tasks = append(tasks, binding.ID)
+				} else {
+					subscriptions = append(subscriptions, binding.ID)
+				}
+			}
+			return rabbitmq.CheckAMQP(ctx, endpoint, tasks, subscriptions)
+		})
 		cacheURL, err := s.secret("valkey_url")
 		if err != nil {
 			return err
@@ -114,7 +132,6 @@ func (r *role) configure(o startOptions, assembly *registry.Assembly, conditions
 			return err
 		}
 		r.add("valkey", false, func(ctx context.Context) error { return valkey.Ping(ctx, opts) })
-		bindings := assembly.WorkerBindings()
 		if len(bindings) != 0 {
 			queues, err := rabbitmq.OpenQueues(r.workCtx, endpoint)
 			if err != nil {

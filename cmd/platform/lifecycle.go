@@ -165,11 +165,12 @@ func (r *role) admit(ctx context.Context) (context.Context, func(), error) {
 
 func (r *role) drain() <-chan struct{} {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.draining = true
 	r.syncHealthLocked()
-	r.log.Info("draining", "in_flight", r.inFlight)
-	return r.idle
+	idle, inFlight := r.idle, r.inFlight
+	r.mu.Unlock()
+	r.log.Info("draining", "in_flight", inFlight)
+	return idle
 }
 
 type processes struct {
