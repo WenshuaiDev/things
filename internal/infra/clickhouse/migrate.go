@@ -3,10 +3,12 @@ package clickhouse
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"database/sql"
 	_ "embed"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -58,9 +60,30 @@ func Migrate(ctx context.Context, opts *ch.Options, check bool) (int, error) {
 	if err := validateOptions(opts); err != nil {
 		return 0, err
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// These clients serve only this check or migration. The native client's
+	// initial greeting uses a socket deadline and does not observe cancellation.
+	dial := opts.DialContext
+	if dial == nil {
+		dialer := &net.Dialer{Timeout: opts.DialTimeout}
+		dial = func(call context.Context, addr string) (net.Conn, error) {
+			if opts.TLS != nil {
+				return (&tls.Dialer{NetDialer: dialer, Config: opts.TLS}).DialContext(call, "tcp", addr)
+			}
+			return dialer.DialContext(call, "tcp", addr)
+		}
+	}
 	var nodes []driver.Conn
 	for _, addr := range opts.Addr {
 		options := *opts
+		options.DialContext = func(call context.Context, addr string) (net.Conn, error) {
+			conn, err := dial(call, addr)
+			if err == nil {
+				context.AfterFunc(ctx, func() { _ = conn.Close() })
+			}
+			return conn, err
+		}
 		options.Addr = []string{addr}
 		store, err := Open(ctx, &options)
 		if err != nil {

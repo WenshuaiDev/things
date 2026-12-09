@@ -3,7 +3,9 @@ package valkey
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -29,23 +31,57 @@ func Open(endpoint, namespace string) (*Store, error) {
 	if namespace == "" || strings.Contains(namespace, ":") {
 		return nil, errors.New("cache namespace must be nonempty and contain no colon")
 	}
-	address, err := url.Parse(endpoint)
-	if err != nil || address.Hostname() == "" || (address.Scheme != "valkey" && address.Scheme != "valkeys") {
-		return nil, errors.New("expected a Valkey endpoint")
-	}
-	opts, err := vk.ParseURL(endpoint)
+	opts, err := Options(endpoint)
 	if err != nil {
-		return nil, errors.New("invalid Valkey connection configuration")
+		return nil, err
 	}
-	opts.DisableCache = true
-	opts.DisableRetry = true
-	opts.ForceSingleClient = true
 	client, err := vk.NewClient(opts)
 	if err != nil {
 		return nil, err
 	}
 	life, stop := context.WithCancel(context.Background())
 	return &Store{client: client, prefix: namespace + ":", life: life, stop: stop}, nil
+}
+
+func Options(endpoint string) (vk.ClientOption, error) {
+	address, err := url.Parse(endpoint)
+	if err != nil || address.Hostname() == "" || (address.Scheme != "valkey" && address.Scheme != "valkeys") {
+		return vk.ClientOption{}, errors.New("expected a Valkey endpoint")
+	}
+	opts, err := vk.ParseURL(endpoint)
+	if err != nil {
+		return vk.ClientOption{}, errors.New("invalid Valkey connection configuration")
+	}
+	opts.DisableCache = true
+	opts.DisableRetry = true
+	opts.ForceSingleClient = true
+	return opts, nil
+}
+
+// Ping includes the authenticated handshake in the same deadline as the command.
+func Ping(ctx context.Context, opts vk.ClientOption) error {
+	opts.DialCtxFn = func(_ context.Context, addr string, dialer *net.Dialer, secure *tls.Config) (net.Conn, error) {
+		var c net.Conn
+		var err error
+		if secure != nil {
+			c, err = (&tls.Dialer{NetDialer: dialer, Config: secure}).DialContext(ctx, "tcp", addr)
+		} else {
+			c, err = dialer.DialContext(ctx, "tcp", addr)
+		}
+		if err == nil {
+			context.AfterFunc(ctx, func() { _ = c.Close() })
+		}
+		return c, err
+	}
+	client, err := vk.NewClient(opts)
+	if err != nil {
+		return errors.New("Valkey authentication or connection unavailable")
+	}
+	defer client.Close()
+	if err := client.Do(ctx, client.B().Ping().Build()).Error(); err != nil {
+		return errors.New("Valkey PING failed")
+	}
+	return nil
 }
 
 func (s *Store) Close() {

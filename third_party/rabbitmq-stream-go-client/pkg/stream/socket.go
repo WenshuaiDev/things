@@ -88,7 +88,7 @@ func (c *Client) handleWriteWithResponse(buffer []byte, response *Response, remo
 		return newResponseError(result, false)
 	}
 
-	resultCode = waitCodeWithTimeOut(response, c.socketCallTimeout)
+	resultCode = waitCodeWithTimeOut(c.connectionContext(), response, c.socketCallTimeout)
 	if resultCode.Err != nil {
 		// After a timeout or error code a frame reader may still hold this
 		// response, so leave its channels open for the deferred discard.

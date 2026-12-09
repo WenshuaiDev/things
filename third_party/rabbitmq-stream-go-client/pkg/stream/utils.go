@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -36,10 +37,12 @@ func uShortEncodeResponseCode(code uint16) uint16 {
 }
 
 func waitCodeWithDefaultTimeOut(response *Response) responseError {
-	return waitCodeWithTimeOut(response, defaultSocketCallTimeout)
+	return waitCodeWithTimeOut(context.Background(), response, defaultSocketCallTimeout)
 }
-func waitCodeWithTimeOut(response *Response, timeout time.Duration) responseError {
+func waitCodeWithTimeOut(ctx context.Context, response *Response, timeout time.Duration) responseError {
 	select {
+	case <-ctx.Done():
+		return newResponseError(ctx.Err(), false)
 	case code := <-response.code:
 		if code.id != responseCodeOk {
 			return newResponseError(lookErrorCode(code.id), false)

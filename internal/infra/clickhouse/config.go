@@ -4,31 +4,24 @@ package clickhouse
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
-	"strings"
 
 	ch "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/WenshuaiDev/things/internal/infra/connection"
 )
 
 // Options accepts one dedicated database on a standalone server or two peer addresses
 // for one replicated shard. Migration opens each peer explicitly.
 func Options() (*ch.Options, error) {
-	dsn := os.Getenv("THINGS_CLICKHOUSE_DSN")
-	if file := os.Getenv("THINGS_CLICKHOUSE_DSN_FILE"); file != "" {
-		if dsn != "" {
-			return nil, errors.New("configure only one ClickHouse DSN source")
-		}
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			return nil, fmt.Errorf("read ClickHouse connection file: %w", err)
-		}
-		dsn = strings.TrimSpace(string(raw))
+	dsn, err := connection.Secret("THINGS_CLICKHOUSE_DSN", os.Getenv("THINGS_CLICKHOUSE_DSN"), os.Getenv("THINGS_CLICKHOUSE_DSN_FILE"))
+	if err != nil {
+		return nil, err
 	}
-	if dsn == "" {
-		return nil, errors.New("set THINGS_CLICKHOUSE_DSN_FILE or THINGS_CLICKHOUSE_DSN")
-	}
+	return ParseOptions(dsn)
+}
+
+func ParseOptions(dsn string) (*ch.Options, error) {
 	opts, err := ch.ParseDSN(dsn)
 	if err != nil {
 		return nil, errors.New("invalid ClickHouse connection configuration")

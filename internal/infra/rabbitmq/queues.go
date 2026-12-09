@@ -283,6 +283,9 @@ func (r *receiver) Next(ctx context.Context) (m.Delivery, error) {
 			if ok {
 				return delivery(ch, d), nil
 			}
+			if r.b.supervised {
+				return m.Delivery{}, m.ErrClosed
+			}
 			r.mu.Lock()
 			if r.ch == ch {
 				r.ch = nil

@@ -5,11 +5,13 @@ set -eu
 . ./deploy/test-clickhouse.sh
 . ./deploy/test-rabbitmq.sh
 . ./deploy/test-valkey.sh
+. ./deploy/test-roles.sh
 
 suite=$1
 shift
 case "$suite" in
     integration) suites='postgres rabbitmq valkey filestore clickhouse'; services='postgres clickhouse rabbit valkey' ;;
+    roles) suites=postgres; services='' ;;
     postgres) suites=postgres; services=postgres ;;
     clickhouse) suites=clickhouse; services=clickhouse ;;
     rabbitmq) suites=rabbitmq; services=rabbit ;;
@@ -71,7 +73,7 @@ if [ "$#" = 1 ]; then
         tar -xzOf "$1" middleware-images.lock > "$work/package-images"
         middleware_manifest > "$work/expected-images"
         diff -u "$work/expected-images" "$work/package-images"
-    elif [ "$suite" = integration ]; then
+    elif [ "$suite" = integration ] || [ "$suite" = roles ]; then
         echo 'Missing middleware-images.lock in platform package' >&2
         exit 1
     fi
@@ -82,6 +84,12 @@ elif [ "$suite" != valkey ]; then
 fi
 compile_tools $suites
 started=true
+if [ "$suite" = roles ] || [ "$suite" = integration ]; then
+    test_roles
+    if [ "$suite" = roles ]; then exit 0; fi
+    # Existing contracts must still see their own empty databases and topology.
+    destroy_stack
+fi
 start_services $services
 for component in $suites; do
     case "$component" in

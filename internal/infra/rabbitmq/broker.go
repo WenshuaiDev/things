@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"sync"
 	"time"
@@ -23,15 +22,17 @@ type Config struct {
 }
 
 type Broker struct {
-	life    context.Context
-	stop    context.CancelFunc
-	readers sync.WaitGroup
-	cfg     Config
-	mu      sync.Mutex
-	closed  bool
-	env     *stream.Environment
-	conn    *amqp.Connection
-	writers map[writerKey]*writer
+	life       context.Context
+	socketLife context.Context
+	stop       context.CancelFunc
+	readers    sync.WaitGroup
+	cfg        Config
+	mu         sync.Mutex
+	closed     bool
+	supervised bool
+	env        *stream.Environment
+	conn       *amqp.Connection
+	writers    map[writerKey]*writer
 }
 
 func Open(cfg Config) (*Broker, error) {
@@ -48,8 +49,23 @@ func Open(cfg Config) (*Broker, error) {
 			return nil, errors.New("invalid RabbitMQ endpoint scheme")
 		}
 	}
-	life, stop := context.WithCancel(context.Background())
-	return &Broker{life: life, stop: stop, cfg: cfg, writers: make(map[writerKey]*writer)}, nil
+	return newBroker(context.Background(), cfg), nil
+}
+
+// OpenQueues gives a worker the AMQP contract using only its runtime credential.
+// The worker supervises reconnection so readiness follows the actual consumer.
+func OpenQueues(ctx context.Context, endpoint string) (*Broker, error) {
+	if err := ValidateEndpoint(endpoint, false); err != nil {
+		return nil, err
+	}
+	b := newBroker(ctx, Config{AMQPURL: endpoint})
+	b.supervised = true
+	return b, nil
+}
+
+func newBroker(ctx context.Context, cfg Config) *Broker {
+	life, stop := context.WithCancel(ctx)
+	return &Broker{life: life, socketLife: ctx, stop: stop, cfg: cfg, writers: make(map[writerKey]*writer)}
 }
 
 func (b *Broker) environment() (*stream.Environment, error) {
@@ -84,12 +100,7 @@ func (b *Broker) channel(ctx context.Context) (*amqp.Channel, error) {
 		return nil, err
 	}
 	if b.conn == nil || b.conn.IsClosed() {
-		d := net.Dialer{Timeout: 5 * time.Second}
-		c, err := amqp.DialConfig(b.cfg.AMQPURL, amqp.Config{
-			TLSClientConfig: b.cfg.TLS,
-			Heartbeat:       5 * time.Second,
-			Dial:            func(network, addr string) (net.Conn, error) { return d.DialContext(ctx, network, addr) },
-		})
+		c, err := dialAMQP(ctx, b.socketLife, b.cfg.AMQPURL, b.cfg.TLS)
 		if err != nil {
 			return nil, err
 		}

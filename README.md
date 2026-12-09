@@ -1,6 +1,6 @@
 # Things 交通基础设施健康监测平台
 
-平台后端由 `cmd/platform` 生成一个可执行文件。`platform version` 打印构建身份，`platform server` 通过 HTTP 和 gRPC 提供同一版本查询，`platform migrate` 管理 PostgreSQL 业务库、ClickHouse 时序库及 RabbitMQ 消息拓扑。
+平台后端由 `cmd/platform` 生成一个可执行文件。`platform server` 启动接口、流水线或后台任务，`platform gateway` 启动接入前置。`platform version` 打印构建身份，`platform migrate` 管理 PostgreSQL 业务库、ClickHouse 时序库及 RabbitMQ 消息拓扑。
 
 ## 从干净检出构建
 
@@ -49,6 +49,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 | `./dev env up` | 启动当前检出的四个中间件，初始化并核验迁移，重复运行保留开发数据 |
 | `./dev env reset` / `./dev env destroy` | 清空当前检出的开发数据并重新初始化，或销毁该环境 |
 | `./dev test-integration [程序包]` | 在一次性项目中运行全套真实中间件和本地文件测试 |
+| `./dev test-roles [程序包]` | 用同一份程序启动四个角色，复验就绪、故障恢复、受限账号、日志、指标及停机 |
 | `./dev test-postgres` | 在隔离的 PostgreSQL 18 上实测迁移、并发、事务和时间区间，结束时清理测试环境 |
 | `./dev test-clickhouse` | 在 ClickHouse 26.8 单节点和两副本三 Keeper 上复验发行迁移、每档十万条标量测值的批写、查询、聚合和重试 |
 | `./dev test-rabbitmq` | 在隔离的 RabbitMQ 4.4 单节点复验流重发和进程接管、仲裁队列延时与死信、事件隔离和节点恢复 |
@@ -91,6 +92,58 @@ docker run --rm --user "$(id -u):$(id -g)" \
 已有数据卷时，如果 `up` 报告凭据缺失，要保留数据就从备份恢复该检出原有的 `.bin/dev-env/credentials` 和 `.bin/dev-env/rabbit.json`，再执行 `./dev env up`。可以丢弃这些开发数据时，执行 `./dev env reset` 即可重新开始。
 
 每次 `test-integration` 分配独立项目、库、消息虚拟主机、账号和文件目录。它在真实节点上执行空库迁移、消息节点中断、缓存替换，以及 ClickHouse 单节点和两副本三 Keeper 的验证。用例失败时命令保留首次诊断到标准错误，并清理本轮资源。并发执行两次可复验隔离。单项排查沿用上表四个 `test-*` 命令。CI 在两个原生架构上把本次发行程序包传给 `test-integration`，它在启动服务前核对包内 `middleware-images.lock`，在启动后核对实际运行镜像。该文件来自 `deploy/{postgres,clickhouse,rabbitmq,valkey}-image`，也是 T1.8.1 离线发行清单的中间件输入。[共用编排](deploy/compose.yml) · [生命周期与并发验收](deploy/test-dev-env.sh) · [T1.2.5 验收记录](docs/acceptance/2026-12-08-t1.2.5.md)
+
+## 启动角色与检查状态
+
+在运行容器内使用同一份 Linux `platform`。`server --roles` 接受逗号分隔的 `api`、`pipeline`、`worker`，可任选一个或多个。`gateway` 单独启动。以下是两个容器各自的命令，以及一次性管理查询。
+
+```sh
+platform server --config /etc/things/core.yaml --roles api,pipeline,worker
+platform gateway --config /etc/things/gateway.yaml
+THINGS_POSTGRES_DSN_FILE=/run/secrets/pg platform admin registry --slot ui.menu
+```
+
+Kratos 读取 YAML 或 JSON 启动配置。`THINGS_CONFIG` 可指定配置文件。显式命令参数优先于环境变量，环境变量优先于文件，未指定项使用默认值。文件键用小写下划线，如 `internal_addr` 对应 `THINGS_INTERNAL_ADDR` 和 `--internal-addr`。连接配置接受直接值或带 `_file` 的密钥文件路径，同一来源二选一。每个进程只需挂载自己使用的凭据。修改启动配置后重启进程。现有 `platform registry` 和 `migrate --check` 继续可用。
+
+合并核心进程的 `core.yaml` 可以如下配置。密钥文件各含一个完整连接串。前缀分别为 `postgresql://`、`clickhouse://`、`rabbitmq-stream://`、`amqp://` 和 `valkey://`，消息连接使用安装时分配给核心的账号及虚拟主机。`rabbitmq_partitions` 须与已安装的超级流分区数一致。
+
+```yaml
+http_addr: 0.0.0.0:8000
+grpc_addr: 0.0.0.0:9000
+internal_addr: 0.0.0.0:9100
+postgres_dsn_file: /run/secrets/pg
+clickhouse_dsn_file: /run/secrets/clickhouse
+rabbitmq_stream_url_file: /run/secrets/core-stream
+rabbitmq_amqp_url_file: /run/secrets/core-amqp
+rabbitmq_partitions: 2
+valkey_url_file: /run/secrets/valkey
+```
+
+| 角色 | 进入就绪状态的条件 | 运行行为 |
+|---|---|---|
+| `api` | 本角色的 PostgreSQL 连接池可读，制品迁移历史、schema 及持久化注册声明匹配 | 开放已装配的 HTTP/gRPC 业务接口，逐次按注册表判断操作权限 |
+| `pipeline` | 同样完成 PostgreSQL 核验，能用运行账号读取原始流、标准流的分区布局，ClickHouse 目标结构正确 | 提供流水线进程。具体解析器与入库消费者由阶段 2 装配 |
+| `worker` | 同样完成 PostgreSQL 核验，Valkey 认证及 PING 成功，AMQP 可用，并成功注册每个已启用任务和订阅的实际消费者 | 处理成功才确认，退出时退回未确认的投递。部分队列缺消费权限时，worker 释放已预取的消息，让健康实例接手，并重试失败的绑定。诊断给出对应队列或绑定，修复后自动恢复。持久任务表、调度和发件箱由 M1.7 交付 |
+| `gateway` | 本地规则有效，暂存目录能实际创建、写入、同步和删除探测文件 | 检查前置专属 Stream 连接。转发连接中断时报告其状态及本地待转发段数，本地接收条件分别计算 |
+
+三种核心角色的 PostgreSQL 默认连接池上限各为 8，可分别通过 `postgres_api_max_open`、`postgres_pipeline_max_open`、`postgres_worker_max_open` 设置。上表的结构核验使用只读操作。结构落后时，经 `platform migrate` 迁移后，原进程下一轮核验即可恢复。无有效授权时仍可就绪，注册表按操作类别保留降级能力。
+
+前置的 `gateway.yaml` 只需指定内部地址、前置账号连接文件、本地规则文件和可写暂存目录。配置示例如下。
+
+```yaml
+internal_addr: 0.0.0.0:9100
+rabbitmq_stream_url_file: /run/secrets/gateway-stream
+gateway_rules_file: /etc/things/channels.json
+gateway_spool_dir: /var/lib/things/spool
+```
+
+当前本地规则最小格式为 `{"version":1,"channels":[{"id":"inlet","protocol":"tcp"}]}`。版本为正整数，通道标识唯一，协议可选 `tcp`、`udp`、`http`、`mqtt`。前置会重新检查本地规则。暂存目录中每个常规 `*.pending` 文件计为一个待转发段，目录检查失败时计数未知。设备监听、切帧、应答与持久补发按 M2.1 联验。
+
+内部端口默认绑定 `127.0.0.1:9100`。使用容器网络监听地址时，仅向运维内网开放该端口。`GET /livez` 返回存活状态。`GET /readyz` 就绪时返回 200，等待或停机时返回 503，响应列出角色、依赖状态和失败原因。`GET /metrics` 提供 Prometheus 文本指标。三条路径均可加 `/roles/<角色>` 前缀。合并进程的汇总就绪要求所有选中角色就绪，业务入口按各自角色放行。API 的标准 gRPC Health 随 API 就绪切换。
+
+默认每轮检查完成后等待 `probe_interval: 2s`，每项检查限时 `probe_timeout: 3s`。`SIGTERM` 先撤销就绪、停止接新工作，再等待在途工作，超过 `shutdown_timeout: 8s` 取消其上下文。JSON 日志写入标准输出。请求传入 `X-Request-ID` 可贯穿 HTTP/gRPC，缺省自动生成。有对应上下文时携带 `task_id` 和 `raw_record_id`。指标 `things_role_ready`、`things_dependency_up`、`things_dependency_retries_total` 分别记录就绪、依赖可用和累计失败检查次数，`things_gateway_pending_segments` 记录待转发段数。
+
+`platform server` 在未指定角色、启动文件和数据库时保留版本联调用法，仅挂载版本业务服务。显式启动核心角色需要本角色的有效连接配置。用 `./dev test-roles` 复验同制品启动与依赖故障，用 `./dev test-postgres` 复验带真实在途请求的停机。全套 `./dev test-integration <程序包>` 包含两者。[角色验收用例](deploy/test-roles.sh) · [在途停机用例](cmd/platform/drain_integration_test.go) · [T1.3.2 逐项验收记录](docs/acceptance/2026-12-09-t1.3.2.md)
 
 ## 初始化与核验业务库
 
@@ -304,7 +357,7 @@ gh run view "$run" --repo "$repo" --log
 
 各层可以使用标准库。本模块内部的生产代码允许 `service → biz` 和 `data → biz`，装配处选择具体数据实现。可选模块通过上表列明的内核公开包调用公共能力。业务错误应可用 `errors.Is` 或 `errors.As` 判定，需要补充上下文时用 `%w` 包装。命令正常结果写入标准输出，用法错误写入标准错误并返回非零。
 
-后续角色使用结构化日志时，按已有上下文携带 `request_id`、`task_id`、`raw_record_id`。指标使用 Prometheus 命名，计数以 `_total` 结尾，时长以秒为单位。项目配置键使用小写下划线，项目环境变量使用 `THINGS_` 前缀和大写下划线。具体配置项、端点和指标在首次使用它们的任务中定义。
+角色日志按已有上下文携带 `request_id`、`task_id`、`raw_record_id`。指标使用 Prometheus 命名，计数以 `_total` 结尾，时长以秒为单位。配置键使用小写下划线，项目环境变量使用 `THINGS_` 前缀和大写下划线。[进程启动与诊断](#启动角色与检查状态)
 
 ## 版本来源
 
