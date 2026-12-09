@@ -143,7 +143,7 @@ gateway_spool_dir: /var/lib/things/spool
 
 默认每轮检查完成后等待 `probe_interval: 2s`，每项检查限时 `probe_timeout: 3s`。`SIGTERM` 先撤销就绪、停止接新工作，再等待在途工作，超过 `shutdown_timeout: 8s` 取消其上下文。JSON 日志写入标准输出。请求传入 `X-Request-ID` 可贯穿 HTTP/gRPC，缺省自动生成。有对应上下文时携带 `task_id` 和 `raw_record_id`。指标 `things_role_ready`、`things_dependency_up`、`things_dependency_retries_total` 分别记录就绪、依赖可用和累计失败检查次数，`things_gateway_pending_segments` 记录待转发段数。
 
-`platform server` 在未指定角色、启动文件和数据库时保留版本联调用法，仅挂载版本业务服务。显式启动核心角色需要本角色的有效连接配置。用 `./dev test-roles` 复验同制品启动与依赖故障，用 `./dev test-postgres` 复验带真实在途请求的停机。全套 `./dev test-integration <程序包>` 包含两者。[角色验收用例](deploy/test-roles.sh) · [在途停机用例](cmd/platform/drain_integration_test.go)
+`platform server` 在未指定角色、启动文件和数据库时保留版本联调用法，仅挂载版本业务服务。显式启动核心角色需要本角色的有效连接配置。用 `./dev test-roles` 复验同制品启动与依赖故障，用 `./dev test-postgres` 复验带真实在途请求的停机。全套 `./dev test-integration <程序包>` 包含两者。[角色验收用例](deploy/test-roles.sh) · [在途停机用例](cmd/platform/drain_integration_test.go) · [T1.3.2 逐项验收记录](docs/acceptance/2026-12-09-t1.3.2.md)
 
 ## 初始化与核验业务库
 
