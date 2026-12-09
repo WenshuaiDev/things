@@ -176,15 +176,18 @@ func (c *Client) connect() error {
 		c.tuneState.requestedHeartbeat = int(c.tcpParameters.RequestedHeartbeat.Seconds())
 
 		servAddr := net.JoinHostPort(host, port)
-		tcpAddr, errorResolve := net.ResolveTCPAddr("tcp", servAddr)
-		if errorResolve != nil {
-			logs.LogDebug("Resolve error %s", errorResolve)
-			return errorResolve
+		connectCtx := c.tcpParameters.ConnectionContext
+		if connectCtx == nil {
+			connectCtx = context.Background()
 		}
-		connection, errorConnection := net.DialTCP("tcp", nil, tcpAddr)
+		conn, errorConnection := (&net.Dialer{}).DialContext(connectCtx, "tcp", servAddr)
 		if errorConnection != nil {
 			logs.LogDebug("%s", errorConnection)
 			return errorConnection
+		}
+		connection := conn.(*net.TCPConn)
+		if connectCtx.Done() != nil {
+			context.AfterFunc(connectCtx, func() { _ = connection.Close() })
 		}
 
 		if c.tcpParameters.WriteBuffer > 0 {

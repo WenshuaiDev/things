@@ -66,6 +66,9 @@ func fixtureModules(edition string) ([]module.Descriptor, error) {
 // Child processes invoke the real CLI dispatcher. The release binary has no test modules.
 func TestMain(m *testing.M) {
 	if edition := os.Getenv("THINGS_TEST_ASSEMBLY"); edition != "" {
+		if edition == "drain" {
+			os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, drainAssembly(), registry.Conditions{}))
+		}
 		if edition == "example" {
 			os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, exampleAssembly(func(string) {}), registry.Conditions{}))
 		}

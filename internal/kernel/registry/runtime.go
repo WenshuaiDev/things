@@ -62,8 +62,8 @@ type Registry struct {
 	state                        atomic.Pointer[snapshot]
 }
 
-// Compiled builds an in-process index. Production uses it only for standalone
-// version diagnostics. A configured server and the registry query load PostgreSQL.
+// Compiled supplies static transport bindings and the standalone version service.
+// Configured roles consult an index opened from PostgreSQL before admitting work.
 func (a *Assembly) Compiled(c Conditions) *Registry { return a.index(a.modules, c) }
 
 func (a *Assembly) index(defs []definition, c Conditions) *Registry {
@@ -186,6 +186,32 @@ func (r *Registry) RunTask(ctx context.Context, key string, payload []byte) erro
 		return fmt.Errorf("task %s: module or operation unavailable: %s", key, op.owner)
 	}
 	return op.handler(ctx, payload)
+}
+
+// WorkerBinding identifies the existing task queue or subscriber queue for a module handler.
+type WorkerBinding struct{ ID, Event string }
+
+func (a *Assembly) WorkerBindings() []WorkerBinding {
+	var bindings []WorkerBinding
+	for _, d := range a.modules {
+		for _, task := range d.Tasks {
+			bindings = append(bindings, WorkerBinding{ID: task.ID})
+		}
+		for _, sub := range d.Subscriptions {
+			bindings = append(bindings, WorkerBinding{ID: sub.ID, Event: sub.Event})
+		}
+	}
+	return bindings
+}
+
+// AllowsWork prevents a disabled handler's receiver from taking a queued message.
+// RunTask and Deliver recheck permission immediately before invoking the handler.
+func (r *Registry) AllowsWork(b WorkerBinding) bool {
+	op, ok := r.tasks[b.ID]
+	if b.Event != "" {
+		op, ok = r.subscriptions[b.ID]
+	}
+	return ok && op.event == b.Event && r.state.Load().permitted(op)
 }
 
 // Subscribers gives the active bindings for an event. Delivery rechecks the

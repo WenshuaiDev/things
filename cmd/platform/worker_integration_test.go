@@ -1,0 +1,152 @@
+//go:build postgres_integration
+
+package main
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/WenshuaiDev/things/internal/infra/messaging"
+	"github.com/WenshuaiDev/things/internal/infra/rabbitmq"
+	"github.com/WenshuaiDev/things/internal/kernel/registry"
+	amqp "github.com/rabbitmq/amqp091-go"
+)
+
+func TestWorkerBindings(t *testing.T) {
+	path := os.Getenv("THINGS_TEST_ROLE_CONFIG")
+	if path == "" {
+		t.Skip("runs in ./dev test-roles with the four real middleware services")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	db := openTestDB(t, os.Getenv("THINGS_POSTGRES_DSN"))
+	// Only the fixture installer gets this credential. The worker loads the
+	// read-only connection from its normal startup configuration.
+	t.Setenv("THINGS_POSTGRES_DSN", "")
+	if err := os.Unsetenv("THINGS_POSTGRES_DSN"); err != nil {
+		t.Fatal(err)
+	}
+	o, err := parseStart("server", []string{"--config", path, "--roles", "worker"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := o.settings.secret("rabbitmq_amqp_url")
+	if err != nil {
+		t.Fatal(err)
+	}
+	queues, err := rabbitmq.OpenQueues(ctx, endpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer queues.Close()
+	const task, subscription, event = "example.lookup", "example.labels", "labels.changed"
+	if err := queues.DeclareTask(ctx, task, messaging.RetryPolicy{Retries: 2, MinDelay: 20 * time.Millisecond, MaxDelay: 80 * time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	if err := queues.Bind(ctx, subscription, event); err != nil {
+		t.Fatal(err)
+	}
+	handled := make(chan string, 4)
+	assembly := mustAssemble(t, exampleAssembly(func(value string) { handled <- value }))
+	if _, err := assembly.Migrations().Apply(ctx, db.SQL()); err != nil {
+		t.Fatal(err)
+	}
+	if err := assembly.Install(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	logFile := filepath.Join(t.TempDir(), "worker.log")
+	f, err := os.Create(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	start := func(conditions registry.Conditions) func() {
+		t.Helper()
+		r := newRole("worker", slog.New(slog.NewJSONHandler(f, nil)))
+		if err := r.configure(o, assembly, conditions); err != nil {
+			t.Fatal(err)
+		}
+		p := processes{roles: []*role{r}}
+		p.start(50*time.Millisecond, 2*time.Second)
+		stop := sync.OnceFunc(func() { p.drain(time.Second); p.close() })
+		t.Cleanup(stop)
+		for !r.status().Ready {
+			if ctx.Err() != nil {
+				t.Fatalf("worker: %+v", r.status())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return stop
+	}
+	stop := start(registry.Conditions{})
+	if err := queues.Enqueue(ctx, task, messaging.Message{ID: "fixture-task", Body: []byte("P01")}, time.Time{}); err != nil {
+		stop()
+		t.Fatal(err)
+	}
+	if err := queues.Publish(ctx, event, messaging.Message{ID: "fixture-event", Body: []byte("P01")}); err != nil {
+		stop()
+		t.Fatal(err)
+	}
+	conn, err := amqp.Dial(endpoint)
+	if err != nil {
+		stop()
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ch, err := conn.Channel()
+	if err != nil {
+		stop()
+		t.Fatal(err)
+	}
+	defer ch.Close()
+	for _, name := range []string{"things.task." + task, "things.sub." + subscription} {
+		state, err := ch.QueueInspect(name)
+		if err != nil || state.Messages != 1 || state.Consumers != 0 {
+			stop()
+			t.Fatalf("unlicensed queue %s: %+v %v", name, state, err)
+		}
+	}
+	stop()
+	stop = start(registry.Conditions{ValidLicense: true, Granted: map[string]bool{"example": true}, Ready: map[string]bool{"example-runner": true, "catalog-runtime": true}})
+	for range 2 {
+		select {
+		case value := <-handled:
+			if value != "North" {
+				stop()
+				t.Fatal(value)
+			}
+		case <-ctx.Done():
+			stop()
+			t.Fatal("worker did not execute both registered handlers")
+		}
+	}
+	stop()
+	data, err := os.ReadFile(logFile)
+	if err != nil || !strings.Contains(string(data), `"task_id":"fixture-task"`) || !strings.Contains(string(data), `"message_id":"fixture-event"`) {
+		t.Fatalf("missing worker acknowledgements: %s %v", data, err)
+	}
+	for _, name := range []string{"things.task." + task, "things.sub." + subscription} {
+		// The quorum leader publishes its consumer count after channel closure.
+		for {
+			state, err := ch.QueueInspect(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.Messages == 0 && state.Consumers == 0 {
+				break
+			}
+			if ctx.Err() != nil {
+				t.Fatalf("drained queue %s: %+v", name, state)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	t.Log("unauthorized: 2 retained, 0 consumers; authorized: task and event handled and acknowledged; drained: 0 queued, 0 consumers")
+}

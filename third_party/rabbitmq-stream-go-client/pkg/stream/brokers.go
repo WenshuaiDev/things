@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"strconv"
@@ -15,6 +16,9 @@ type AddressResolver struct {
 }
 
 type TCPParameters struct {
+	// ConnectionContext bounds the lifetime of sockets in a short-lived probe.
+	// Normal producers and consumers leave it nil.
+	ConnectionContext     context.Context
 	tlsConfig             *tls.Config
 	RequestedHeartbeat    time.Duration
 	RequestedMaxFrameSize int

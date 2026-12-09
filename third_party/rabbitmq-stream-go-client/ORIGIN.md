@@ -5,3 +5,5 @@ Runtime sources from [v1.10.0](https://github.com/rabbitmq/rabbitmq-stream-go-cl
 Things adds `ProducerOptions.ExplicitPublishingIDs` in `pkg/stream/producer.go` and propagates it in `pkg/stream/client.go`. In that mode a named publisher uses the broker's normal write-authorized declaration, requires an ID per message and skips the optional sequence lookup. RabbitMQ 4.4.1 requires stream read permission for that lookup. The default behavior of other producers is unchanged. The gateway keeps its IDs in the source journal. Recheck this delta when upgrading the upstream client.
 
 In `pkg/stream/environment.go`, Things adds an opt-in single locator connection attempt and synchronizes locator reads with reconnects. This lets a subscription stop while its broker is offline. The adapter schedules retries.
+
+`TCPParameters.ConnectionContext` bounds DNS, dialing, authentication and metadata reads for short-lived readiness checks. Canceling the context closes the probe sockets. Regular stream clients leave this field unset.

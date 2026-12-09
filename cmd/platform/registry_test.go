@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -72,7 +73,9 @@ type clients struct {
 
 func serveIndex(t *testing.T, index *registry.Registry) clients {
 	t.Helper()
-	h, g := servers("127.0.0.1:0", "127.0.0.1:0", index, false)
+	r := newRole("api", slog.Default())
+	r.index.Store(index)
+	h, g := apiServers("127.0.0.1:0", "127.0.0.1:0", index, r, false)
 	httpServer := httptest.NewServer(h)
 	t.Cleanup(httpServer.Close)
 	endpoint, err := g.Endpoint()

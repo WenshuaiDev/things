@@ -26,7 +26,7 @@ case "$action" in
         esac
         exec "$@"
         ;;
-    test-integration|test-postgres|test-clickhouse|test-rabbitmq|test-valkey)
+    test-integration|test-postgres|test-clickhouse|test-rabbitmq|test-valkey|test-roles)
         shift
         exec sh deploy/test-integration.sh "${action#test-}" "$@"
         ;;

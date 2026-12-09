@@ -87,6 +87,9 @@ func TestRegistryUpgrade(t *testing.T) {
 		t.Fatalf("release report %+v", report)
 	}
 	checkPackagedServer(t, dsn)
+	for _, mode := range []string{"complete", "deadline"} {
+		t.Run("drain-"+mode, func(t *testing.T) { checkActiveShutdown(t, dsn, mode) })
+	}
 
 	// TestMain selects the extra module at link time in the test executable.
 	// The default production license decision is still denial.
@@ -162,7 +165,7 @@ func checkPackagedServer(t *testing.T, dsn string) {
 	t.Helper()
 	// Each PostgreSQL suite runs in its own disposable tool container.
 	const baseURL = "http://127.0.0.1:18201"
-	cmd := exec.CommandContext(t.Context(), os.Getenv("THINGS_TEST_PLATFORM"), "server", "--http-addr", "127.0.0.1:18201", "--grpc-addr", "127.0.0.1:19201")
+	cmd := exec.CommandContext(t.Context(), os.Getenv("THINGS_TEST_PLATFORM"), "server", "--http-addr", "127.0.0.1:18201", "--grpc-addr", "127.0.0.1:19201", "--internal-addr", "127.0.0.1:18202")
 	cmd.Env = append(os.Environ(), "THINGS_POSTGRES_DSN="+dsn)
 	var log bytes.Buffer
 	cmd.Stdout = &log
@@ -179,23 +182,26 @@ func checkPackagedServer(t *testing.T, dsn string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	for {
-		req, err := http.NewRequestWithContext(ctx, "GET", baseURL+"/api/ui/v1/platform/version", nil)
+		req, err := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:18202/readyz", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		res, err := http.DefaultClient.Do(req)
 		if err == nil {
 			res.Body.Close()
-			if res.StatusCode != 200 {
+			if res.StatusCode == 200 {
+				break
+			}
+			if res.StatusCode != 503 {
 				t.Fatal(res.Status)
 			}
-			break
 		}
 		if ctx.Err() != nil {
 			t.Fatal(ctx.Err())
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	request(t, baseURL+"/api/ui/v1/platform/version", "GET", 200)
 	request(t, baseURL+"/test/v1/labels/P01", "GET", 404)
 	conn, err := grpc.NewClient("127.0.0.1:19201", grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {

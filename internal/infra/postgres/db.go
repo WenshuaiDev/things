@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WenshuaiDev/things/internal/infra/connection"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -26,6 +27,10 @@ type Config struct {
 
 // ConfigFor selects one pool budget per database-using role.
 func ConfigFor(role string) (Config, error) {
+	return ConfigFrom(role, os.LookupEnv)
+}
+
+func ConfigFrom(role string, lookup func(string) (string, bool)) (Config, error) {
 	var limit int
 	switch role {
 	case "migrate":
@@ -36,26 +41,21 @@ func ConfigFor(role string) (Config, error) {
 		return Config{}, fmt.Errorf("unknown PostgreSQL role %q", role)
 	}
 	key := "THINGS_POSTGRES_" + strings.ToUpper(role) + "_MAX_OPEN"
-	if value, set := os.LookupEnv(key); set {
+	if value, set := lookup(key); set {
 		n, err := strconv.Atoi(value)
 		if err != nil || n < 1 {
 			return Config{}, fmt.Errorf("%s must be a positive integer", key)
 		}
 		limit = n
 	}
-	dsn := os.Getenv("THINGS_POSTGRES_DSN")
-	if file := os.Getenv("THINGS_POSTGRES_DSN_FILE"); file != "" {
-		if dsn != "" {
-			return Config{}, errors.New("configure only one of THINGS_POSTGRES_DSN and THINGS_POSTGRES_DSN_FILE")
-		}
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return Config{}, fmt.Errorf("read PostgreSQL connection file: %w", err)
-		}
-		dsn = strings.TrimSpace(string(data))
+	value, _ := lookup("THINGS_POSTGRES_DSN")
+	path, _ := lookup("THINGS_POSTGRES_DSN_FILE")
+	dsn, err := connection.Secret("THINGS_POSTGRES_DSN", value, path)
+	if err != nil {
+		return Config{}, err
 	}
-	if dsn == "" {
-		return Config{}, errors.New("set THINGS_POSTGRES_DSN_FILE or THINGS_POSTGRES_DSN")
+	if _, err := pgx.ParseConfig(dsn); err != nil {
+		return Config{}, errors.New("invalid PostgreSQL connection configuration")
 	}
 	return Config{DSN: dsn, MaxOpen: limit}, nil
 }

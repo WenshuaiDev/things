@@ -446,6 +446,8 @@ deploy/                镜像构建、编排模板、安装器
 
 `pipeline` 和 `worker` 分成两个进程，是为了让实时链路不被重算、导出、报告这类重任务拖慢。两者各有自己的资源上限。
 
+启动命令为 `platform server --roles api,pipeline,worker` 和 `platform gateway`。核心角色可按现场资源任意组合，各自持有独立的 PostgreSQL 连接池和就绪状态。`api` 按持久化注册表放行业务接口，`pipeline` 核对两条超级流与时序库结构，`worker` 核对 AMQP 和 Valkey 并按模块声明启停任务及订阅接收。前置独立装配本地规则、暂存与专属转发连接。各进程在内部端口提供 `/livez`、`/readyz`、`/metrics`，合并进程通过 `/roles/<角色>` 分别诊断。[启动配置、指标与停机约定](../../README.md#启动角色与检查状态)
+
 ### 4.4 模块之间怎么协作
 
 | 方式 | 用在哪 | 例子 |
@@ -799,7 +801,7 @@ T1.2.4 落实缓存和文件接口。缓存读区分未命中与服务故障，�
 - **连接数按角色分配。** `api`、`pipeline`、`worker` 各有自己的连接池上限，互不挤占。
 - **它不存监测数据。** 库小，备份和恢复都快。
 
-`platform migrate` 按装配顺序执行模块内嵌的版本化 SQL。平台基础的首份迁移建立 `platform.migration_history`，按模块和版本记录 schema、文件名、SHA-256 和执行时间。迁移命令在同一个 PostgreSQL 会话锁内核对已执行前缀，每份新增脚本及其历史记录共用一个事务。随后发布本次装配的模块和贡献声明。`platform migrate --check` 只读核对模块 schema、迁移历史和登记版本。各进程角色的就绪检查由 T1.3.2 接入。[运维与模块开发约定](../../README.md#初始化与核验业务库)
+`platform migrate` 按装配顺序执行模块内嵌的版本化 SQL。平台基础的首份迁移建立 `platform.migration_history`，按模块和版本记录 schema、文件名、SHA-256 和执行时间。迁移命令在同一个 PostgreSQL 会话锁内核对已执行前缀，每份新增脚本及其历史记录共用一个事务。随后发布本次装配的模块和贡献声明。`platform migrate --check` 与核心进程的就绪检查只读核对模块 schema、迁移历史和登记版本。结构落后时由运维单独执行迁移，各角色在原进程中重新核验并恢复。[运维与模块开发约定](../../README.md#初始化与核验业务库)
 
 ### 6.4 文件存储
 
