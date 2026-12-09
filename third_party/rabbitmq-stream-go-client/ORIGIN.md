@@ -7,3 +7,5 @@ Things adds `ProducerOptions.ExplicitPublishingIDs` in `pkg/stream/producer.go` 
 In `pkg/stream/environment.go`, Things adds an opt-in single locator connection attempt and synchronizes locator reads with reconnects. This lets a subscription stop while its broker is offline. The adapter schedules retries.
 
 `TCPParameters.ConnectionContext` bounds DNS, dialing, authentication and partition discovery for short-lived readiness checks. Cancellation closes the probe sockets and releases waiters for protocol replies, including the SASL and tune handshake. Regular stream clients leave this field unset.
+
+If a seed URI omits the port, dialing uses the broker's resolved default (5552 for Stream, 5551 for Stream over TLS). [RabbitMQ network ports](https://www.rabbitmq.com/docs/networking#ports)

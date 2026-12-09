@@ -132,17 +132,9 @@ func (r *role) configure(o startOptions, assembly *registry.Assembly, conditions
 			return err
 		}
 		r.add("valkey", false, func(ctx context.Context) error { return valkey.Ping(ctx, opts) })
-		if len(bindings) != 0 {
-			queues, err := rabbitmq.OpenQueues(r.workCtx, endpoint)
-			if err != nil {
-				return err
-			}
-			closeDB := r.closeResources
-			r.closeResources = func() { _ = queues.Close(); closeDB() }
-			for _, binding := range bindings {
-				r.states[receiverName(binding)] = dependencyState{Required: true, Reason: "waiting for installed worker bindings"}
-				r.consumers = append(r.consumers, func(ctx context.Context) { r.consume(ctx, queues, binding, o.interval) })
-			}
+		for _, binding := range bindings {
+			r.states[receiverName(binding)] = dependencyState{Required: true, Reason: "waiting for installed worker bindings"}
+			r.consumers = append(r.consumers, func(ctx context.Context) { r.consume(ctx, endpoint, binding, o.interval, o.timeout) })
 		}
 	}
 	return nil

@@ -86,6 +86,9 @@ func (br *Broker) mergeWithDefault() {
 	}
 	if br.Port == "" || br.Port == "0" {
 		br.Port = broker.Port
+		if br.isTLS() {
+			br.Port = "5551"
+		}
 	}
 	if br.Scheme == "" {
 		br.Scheme = broker.Scheme

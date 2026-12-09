@@ -27,7 +27,7 @@ probe_timeout: 2s
 shutdown_timeout: 3s
 EOF
     cat >"$dir/gateway.yaml" <<EOF
-rabbitmq_stream_url: rabbitmq-stream://$vhost-gateway:$gateway_pass@rabbit:5552/$vhost
+rabbitmq_stream_url: rabbitmq-stream://$vhost-gateway:$gateway_pass@rabbit/$vhost
 gateway_rules_file: /rules/local.json
 gateway_spool_dir: /spool
 internal_addr: 0.0.0.0:9100
@@ -128,8 +128,12 @@ SQL
     THINGS_TEST_RECEIVER_AMQP="amqp://$reader:$reader_pass@rabbit:5672/$vhost"
     export THINGS_TEST_RECEIVER_AMQP
     observer=$(tool_container run -d -e THINGS_TEST_ROLE_CONFIG=/work/role-test/core.yaml -e THINGS_TEST_RECEIVER_AMQP \
-        "$image" ./postgres.test -test.run '^TestWorkerBindings$' -test.v -test.timeout=45s)
+        "$image" ./postgres.test -test.run '^TestWorkerBindings$' -test.v -test.timeout=60s)
     if ! await_marker roles-read-denied; then docker logs "$observer" >&2; return 1; fi
+    compose exec -T rabbit rabbitmqctl set_permissions -p "$vhost" "$reader" "$resources" '^$' '^things\.task\..+$' >/dev/null
+    if ! await_marker roles-task-released; then docker logs "$observer" >&2; return 1; fi
+    compose exec -T rabbit rabbitmqctl set_permissions -p "$vhost" "$reader" "$resources" '^$' '^things\.sub\..+$' >/dev/null
+    if ! await_marker roles-event-released; then docker logs "$observer" >&2; return 1; fi
     compose exec -T rabbit rabbitmqctl set_permissions -p "$vhost" "$reader" "$resources" '^$' "$resources" >/dev/null
     finish_observer
 )

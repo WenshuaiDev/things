@@ -24,7 +24,7 @@ func TestWorkerBindings(t *testing.T) {
 	if path == "" {
 		t.Skip("runs in ./dev test-roles with the four real middleware services")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
 	defer cancel()
 	db := openTestDB(t, os.Getenv("THINGS_POSTGRES_DSN"))
 	// Only the fixture installer gets this credential. The worker loads the
@@ -91,14 +91,16 @@ func TestWorkerBindings(t *testing.T) {
 	}
 	disabled, stop := start(registry.Conditions{})
 	awaitReady(disabled)
-	if err := queues.Enqueue(ctx, task, messaging.Message{ID: "fixture-task", Body: []byte("P01")}, time.Time{}); err != nil {
-		stop()
-		t.Fatal(err)
+	publishPair := func(prefix string) {
+		t.Helper()
+		if err := queues.Enqueue(ctx, task, messaging.Message{ID: prefix + "-task", Body: []byte("P01")}, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := queues.Publish(ctx, event, messaging.Message{ID: prefix + "-event", Body: []byte("P01")}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := queues.Publish(ctx, event, messaging.Message{ID: "fixture-event", Body: []byte("P01")}); err != nil {
-		stop()
-		t.Fatal(err)
-	}
+	publishPair("held")
 	conn, err := amqp.Dial(endpoint)
 	if err != nil {
 		stop()
@@ -137,9 +139,58 @@ func TestWorkerBindings(t *testing.T) {
 			t.Fatalf("read-denied queue %s: %+v %v", name, state, err)
 		}
 	}
-	if err := os.WriteFile("/work/roles-read-denied", nil, 0600); err != nil {
-		t.Fatal(err)
+	mark := func(stage string) {
+		t.Helper()
+		if err := os.WriteFile("/work/roles-"+stage, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
+	mark("read-denied")
+	// The operator grants just one binding at a time. Leave the restricted
+	// worker running and take the original delivery through a healthy peer.
+	for _, phase := range []struct {
+		kind, id, allowed, denied string
+		open                      func(context.Context, string) (messaging.Receiver, error)
+	}{
+		{"task", task, "task_consumer." + task, "event_consumer." + subscription, queues.Tasks},
+		{"event", subscription, "event_consumer." + subscription, "task_consumer." + task, queues.Events},
+	} {
+		for {
+			s := active.status()
+			if !s.Ready && s.Dependencies[phase.denied].failed && s.Dependencies[phase.allowed].Reason == "waiting for other active consumers" {
+				break
+			}
+			if ctx.Err() != nil {
+				t.Fatalf("partial %s permission: %+v", phase.kind, s)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		peer, err := phase.open(ctx, phase.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		take, end := context.WithTimeout(ctx, 2*time.Second)
+		d, err := peer.Next(take)
+		end()
+		if err != nil || d.ID != "held-"+phase.kind {
+			_ = peer.Close()
+			t.Fatalf("healthy peer failed to receive original %s: %q, %v", phase.kind, d.ID, err)
+		}
+		if err := d.Ack(); err != nil {
+			t.Fatal(err)
+		}
+		if err := peer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("partial %s permission: healthy peer recovered %s while restricted worker stayed unready", phase.kind, d.ID)
+		mark(phase.kind + "-released")
+	}
+	select {
+	case value := <-handled:
+		t.Fatalf("restricted worker executed a handler: %s", value)
+	default:
+	}
+	publishPair("fixture")
 	awaitReady(active) // The external broker operator grants read permission.
 	for range 2 {
 		select {

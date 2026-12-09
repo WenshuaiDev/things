@@ -29,6 +29,7 @@ type Broker struct {
 	cfg        Config
 	mu         sync.Mutex
 	closed     bool
+	supervised bool
 	env        *stream.Environment
 	conn       *amqp.Connection
 	writers    map[writerKey]*writer
@@ -52,11 +53,14 @@ func Open(cfg Config) (*Broker, error) {
 }
 
 // OpenQueues gives a worker the AMQP contract using only its runtime credential.
+// The worker supervises reconnection so readiness follows the actual consumer.
 func OpenQueues(ctx context.Context, endpoint string) (*Broker, error) {
 	if err := ValidateEndpoint(endpoint, false); err != nil {
 		return nil, err
 	}
-	return newBroker(ctx, Config{AMQPURL: endpoint}), nil
+	b := newBroker(ctx, Config{AMQPURL: endpoint})
+	b.supervised = true
+	return b, nil
 }
 
 func newBroker(ctx context.Context, cfg Config) *Broker {

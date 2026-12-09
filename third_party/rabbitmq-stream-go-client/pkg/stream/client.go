@@ -190,6 +190,9 @@ func (c *Client) connect() error {
 			return err
 		}
 		host, port := u.Hostname(), u.Port()
+		if port == "" {
+			port = c.broker.Port
+		}
 		c.tuneState.requestedMaxFrameSize = c.tcpParameters.RequestedMaxFrameSize
 		c.tuneState.requestedHeartbeat = int(c.tcpParameters.RequestedHeartbeat.Seconds())
 

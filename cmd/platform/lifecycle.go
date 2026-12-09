@@ -25,6 +25,7 @@ type dependencyState struct {
 	Up       bool   `json:"up"`
 	Reason   string `json:"reason,omitempty"`
 	Failures uint64 `json:"failures"`
+	failed   bool
 }
 
 type roleStatus struct {
@@ -48,6 +49,7 @@ type role struct {
 	mu         sync.Mutex
 	draining   bool
 	states     map[string]dependencyState
+	changed    chan struct{}
 	inFlight   int
 	idle       chan struct{}
 	workCtx    context.Context
@@ -55,7 +57,7 @@ type role struct {
 }
 
 func newRole(name string, logger *slog.Logger) *role {
-	r := &role{name: name, log: logger.With("role", name), states: map[string]dependencyState{}, idle: make(chan struct{})}
+	r := &role{name: name, log: logger.With("role", name), states: map[string]dependencyState{}, changed: make(chan struct{}), idle: make(chan struct{})}
 	close(r.idle)
 	r.workCtx, r.cancelWork = context.WithCancel(context.Background())
 	return r
@@ -132,14 +134,19 @@ func (r *role) observe(ctx context.Context, d dependency, interval, timeout time
 func (r *role) setDependency(name string, required, up bool, reason string, failed bool) {
 	r.mu.Lock()
 	prev := r.states[name]
-	next := dependencyState{Required: required, Up: up, Reason: reason, Failures: prev.Failures}
+	next := dependencyState{Required: required, Up: up, Reason: reason, Failures: prev.Failures, failed: failed}
 	if failed {
 		next.Failures++
 	}
 	r.states[name] = next
+	changed := prev.Required != required || prev.Up != up || prev.Reason != reason || prev.failed != failed
+	if changed {
+		close(r.changed)
+		r.changed = make(chan struct{})
+	}
 	r.syncHealthLocked()
 	r.mu.Unlock()
-	if prev.Required != required || prev.Up != up || prev.Reason != reason {
+	if changed {
 		r.log.Info("dependency changed", "dependency", name, "required", required, "up", up, "reason", reason)
 	}
 }

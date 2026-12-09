@@ -7,15 +7,9 @@ import (
 
 	"github.com/WenshuaiDev/things/internal/infra/messaging"
 	"github.com/WenshuaiDev/things/internal/infra/observability"
+	"github.com/WenshuaiDev/things/internal/infra/rabbitmq"
 	"github.com/WenshuaiDev/things/internal/kernel/registry"
 )
-
-// Runtime workers consume existing queues for handlers declared by this assembly.
-// Queue provisioning, persistent task status and scheduling have separate owners.
-type workerQueues interface {
-	Tasks(context.Context, string) (messaging.Receiver, error)
-	Events(context.Context, string) (messaging.Receiver, error)
-}
 
 func receiverName(b registry.WorkerBinding) string {
 	if b.Event == "" {
@@ -24,72 +18,115 @@ func receiverName(b registry.WorkerBinding) string {
 	return "event_consumer." + b.ID
 }
 
-// The receiver itself is part of readiness. Its prerequisites exclude other
-// receivers, so all eligible subscriptions can establish a session independently.
-func (r *role) mayOpenReceiver(b registry.WorkerBinding) (required, open bool) {
+// Try each binding once. While any registration is failing, only those failed
+// bindings retry. Healthy peers can then take outstanding deliveries without
+// this replica repeatedly consuming their redelivery allowance.
+func (r *role) receiverGate(b registry.WorkerBinding, first bool) (required bool, wait string, ready bool, changed <-chan struct{}) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	index := r.index.Load()
 	if index == nil {
-		return true, false
+		return true, "waiting for installed worker bindings", false, r.changed
 	}
 	if !index.AllowsWork(b) {
-		return false, false
+		return false, "module operation disabled", false, r.changed
 	}
 	for _, d := range r.checks {
 		if !d.optional && !r.states[d.name].Up {
-			return true, false
+			return true, "waiting for worker dependencies", false, r.changed
 		}
 	}
-	return true, !r.draining
+	if r.draining {
+		return true, "draining", false, r.changed
+	}
+	if !first && !r.states[receiverName(b)].failed {
+		for _, state := range r.states {
+			if state.Required && state.failed {
+				return true, "waiting for other active consumers", false, r.changed
+			}
+		}
+	}
+	return true, "", r.readyLocked(), r.changed
 }
 
-func (r *role) consume(ctx context.Context, queues workerQueues, b registry.WorkerBinding, interval time.Duration) {
-	open := queues.Tasks
-	if b.Event != "" {
-		open = queues.Events
-	}
+func (r *role) consume(ctx context.Context, endpoint string, b registry.WorkerBinding, interval, timeout time.Duration) {
 	name := receiverName(b)
+	first := true
 	for ctx.Err() == nil {
-		required, connect := r.mayOpenReceiver(b)
-		switch {
-		case !required:
-			r.setDependency(name, false, false, "module operation disabled", false)
-		case !connect:
-			r.setDependency(name, true, false, "waiting for worker dependencies", false)
-		default:
-			receiver, err := open(ctx, b.ID)
-			if err == nil {
-				r.setDependency(name, true, true, "", false)
-				err = r.receiveWork(ctx, receiver, b, interval)
-				_ = receiver.Close() // return any unacknowledged delivery
+		required, wait, _, changed := r.receiverGate(b, first)
+		if wait != "" {
+			r.setDependency(name, required, false, wait, false)
+			select {
+			case <-ctx.Done():
+			case <-changed:
+			case <-time.After(interval):
 			}
-			if err != nil && ctx.Err() == nil && !errors.Is(err, errNotReady) {
-				r.setDependency(name, true, false, "AMQP consumer registration or session unavailable", true)
-			} else {
-				r.setDependency(name, true, false, "receiver stopped", false)
-			}
+			continue
 		}
+		first = false
+		err := r.runReceiver(ctx, endpoint, b, interval, timeout)
+		if err == nil || errors.Is(err, errNotReady) || ctx.Err() != nil {
+			r.setDependency(name, true, false, "receiver stopped", false)
+			continue
+		}
+		r.setDependency(name, true, false, "AMQP consumer registration or session unavailable", true)
 		select {
 		case <-ctx.Done():
-			return
 		case <-time.After(interval):
 		}
 	}
 }
 
+func (r *role) runReceiver(ctx context.Context, endpoint string, b registry.WorkerBinding, interval, timeout time.Duration) error {
+	session, stop := context.WithCancel(r.workCtx)
+	queues, err := rabbitmq.OpenQueues(session, endpoint)
+	if err != nil {
+		stop()
+		return err
+	}
+	defer func() {
+		stop()
+		_ = queues.Close()
+	}()
+	open := queues.Tasks
+	if b.Event != "" {
+		open = queues.Events
+	}
+	// Bound registration (including basic.consume). Once registered, the
+	// session belongs to admitted work and survives intake cancellation.
+	attempt, cancel := context.WithTimeout(ctx, timeout)
+	abort := context.AfterFunc(attempt, stop)
+	receiver, err := open(attempt, b.ID)
+	abort()
+	attemptErr := attempt.Err()
+	cancel()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		timer := time.AfterFunc(timeout, stop)
+		defer timer.Stop()
+		_ = receiver.Close() // return unacknowledged deliveries and flush earlier ACKs
+	}()
+	if attemptErr != nil {
+		return attemptErr
+	}
+	r.setDependency(receiverName(b), true, true, "", false)
+	return r.receiveWork(ctx, receiver, b, interval)
+}
+
 func (r *role) receiveWork(ctx context.Context, receiver messaging.Receiver, b registry.WorkerBinding, interval time.Duration) error {
 	for ctx.Err() == nil {
-		if _, connect := r.mayOpenReceiver(b); !connect {
+		_, wait, ready, changed := r.receiverGate(b, false)
+		if wait != "" {
 			return nil
 		}
-		r.mu.Lock()
-		ready := r.readyLocked()
-		r.mu.Unlock()
 		if !ready {
 			select {
 			case <-ctx.Done():
 				return nil
+			case <-changed:
+				continue
 			case <-time.After(interval):
 				continue
 			}
