@@ -1,4 +1,4 @@
-//go:build postgres_integration
+//go:build postgres_integration && !things_required
 
 package main
 

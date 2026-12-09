@@ -1,4 +1,4 @@
-//go:build postgres_integration
+//go:build postgres_integration && !things_required
 
 package main
 
@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/WenshuaiDev/things/internal/infra/postgres/migrate"
+	"github.com/WenshuaiDev/things/internal/kernel/module"
 	"github.com/WenshuaiDev/things/internal/kernel/platform"
 	"github.com/WenshuaiDev/things/internal/kernel/registry"
 	"github.com/WenshuaiDev/things/internal/modules/example/testapi"
@@ -29,6 +31,10 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 )
+
+func init() {
+	testEditions["example"] = func() []module.Descriptor { return exampleAssembly(func(string) {}) }
+}
 
 func queryRelease(t *testing.T, dsn string) registry.Report {
 	t.Helper()
@@ -108,6 +114,7 @@ func TestRegistryUpgrade(t *testing.T) {
 		}
 		handled.Add(1)
 	})
+	t.Run("schema-ownership", func(t *testing.T) { checkSchemaOwnership(t, pool, modules) })
 	assembly := mustAssemble(t, modules)
 	index, err := assembly.Open(t.Context(), db, registry.Conditions{})
 	if err != nil {
@@ -159,6 +166,55 @@ func TestRegistryUpgrade(t *testing.T) {
 	if len(items) != 1 || items[0].Title != "Labels" || items[0].Version != "1" {
 		t.Fatalf("prior contribution changed: %+v", items)
 	}
+}
+
+// Inspect the installed PostgreSQL constraints, including those added by optional SQL.
+func checkSchemaOwnership(t *testing.T, pool *sql.DB, modules []module.Descriptor) {
+	t.Helper()
+	var required, optional []string
+	for _, m := range modules {
+		if m.Required {
+			required = append(required, m.Schema)
+		} else {
+			optional = append(optional, m.Schema)
+		}
+	}
+	tx, err := pool.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	const query = `SELECT format('%I.%I -> %I.%I', sn.nspname, s.relname, tn.nspname, d.relname)
+		FROM pg_catalog.pg_constraint c
+		JOIN pg_catalog.pg_class s ON s.oid = c.conrelid
+		JOIN pg_catalog.pg_namespace sn ON sn.oid = s.relnamespace
+		JOIN pg_catalog.pg_class d ON d.oid = c.confrelid
+		JOIN pg_catalog.pg_namespace tn ON tn.oid = d.relnamespace
+		WHERE c.contype = 'f' AND sn.nspname::text = ANY($1::text[]) AND tn.nspname::text = ANY($2::text[])
+		ORDER BY 1 LIMIT 1`
+	assertKey := func(want string) {
+		t.Helper()
+		var got string
+		err := tx.QueryRowContext(t.Context(), query, required, optional).Scan(&got)
+		if want == "" && err == sql.ErrNoRows {
+			return
+		}
+		if err != nil || got != want || want == "" {
+			t.Fatalf("kernel foreign key into optional schema: %q (want %q): %v", got, want, err)
+		}
+	}
+	assertKey("")
+	// Both directions are exercised in this transaction, then rolled back.
+	if _, err := tx.ExecContext(t.Context(), `CREATE TABLE example.ownership_probe (
+		id integer PRIMARY KEY, kind text, entry_id text,
+		FOREIGN KEY (kind, entry_id) REFERENCES platform.registry_entries(kind, id))`); err != nil {
+		t.Fatal(err)
+	}
+	assertKey("")
+	if _, err := tx.ExecContext(t.Context(), `CREATE TABLE platform.ownership_probe (id integer REFERENCES example.ownership_probe(id))`); err != nil {
+		t.Fatal(err)
+	}
+	assertKey("platform.ownership_probe -> example.ownership_probe")
 }
 
 func checkPackagedServer(t *testing.T, dsn string) {

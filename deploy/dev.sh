@@ -12,8 +12,9 @@ build_binary() {
         echo 'Invalid platform version in VERSION.' >&2
         return 1
     fi
-    revision=$(git rev-parse --verify 'HEAD^{commit}')
-    changes=$(git status --porcelain --untracked-files=normal)
+    local checkout=${2:-.}
+    revision=$(git -C "$checkout" rev-parse --verify 'HEAD^{commit}')
+    changes=$(git -C "$checkout" status --porcelain --untracked-files=normal)
     if [[ -n "$changes" ]]; then
         revision="$revision-dirty"
     fi
@@ -47,21 +48,10 @@ check_code() {
     go vet ./...
 }
 
-check_layers() {
-    go list -f '{{range .Imports}}{{$.ImportPath}} {{.}}{{"\n"}}{{end}}' ./... |
-        awk -v prefix="$module/internal/" -f deploy/check-layers.awk
-    local release_packages
-    release_packages=$(go list -deps ./cmd/platform)
-    if awk -v example="$module/internal/modules/example" '$0 == example || index($0, example "/") == 1 { found=1 } END { exit !found }' <<<"$release_packages"; then
-        echo "The release executable links the test example module." >&2
-        return 1
-    fi
-}
-
 check() {
     python3 deploy/contract.py check
     check_code
-    check_layers
+    bash deploy/test-boundaries.sh
 }
 
 verify_binary() {
@@ -82,8 +72,8 @@ verify_binary() {
 }
 
 # The middleware test compiler supplies its own writable output directory.
-if [[ $# -eq 2 && $1 == build-binary ]]; then
-    build_binary "$2"
+if [[ $# -ge 2 && $# -le 3 && $1 == build-binary ]]; then
+    build_binary "$2" "${3:-.}"
     exit
 fi
 
@@ -106,7 +96,7 @@ if [[ $# -eq 1 ]]; then
             build
             printf '%s\n' "$previous" | sha256sum -c -
             echo '[6/7] Check module boundaries, static ELF and commit identity'
-            check_layers
+            bash deploy/test-boundaries.sh
             verify_binary
             exit ;;
         build)   build; exit ;;
@@ -117,6 +107,7 @@ if [[ $# -eq 1 ]]; then
         interop) build; exec python3 deploy/interop.py ;;
         test)    exec go test ./... ;;
         check)   check; exit ;;
+        check-boundaries) exec bash deploy/test-boundaries.sh ;;
         fmt)     format_go -w; exit ;;
         acceptance) exec bash deploy/acceptance.sh ;;
         verify)
@@ -129,5 +120,5 @@ if [[ $# -eq 1 ]]; then
             ;;
     esac
 fi
-echo 'usage: ./dev {build|version|serve|generate|check-api|interop|test|check|fmt|verify|acceptance}' >&2
+echo 'usage: ./dev {build|version|serve|generate|check-api|interop|test|check|check-boundaries|fmt|verify|acceptance}' >&2
 exit 2

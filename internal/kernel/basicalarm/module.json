@@ -1,0 +1,9 @@
+{
+  "id": "basic-alarm",
+  "version": "1",
+  "required": true,
+  "schema": "basic_alarm",
+  "dependencies": [
+    "platform-base"
+  ]
+}

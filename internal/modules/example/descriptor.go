@@ -11,7 +11,7 @@ import (
 	"github.com/WenshuaiDev/things/internal/modules/example/testapi"
 )
 
-//go:embed migrations/*.sql
+//go:embed module.json migrations/*.sql
 var migrations embed.FS
 
 const ID = "example"
@@ -40,13 +40,12 @@ func Descriptor(labels service.Service, record func(string)) module.Descriptor {
 		return nil
 	}
 	const category = contract.OperationCategory_OPERATION_CATEGORY_OPTIONAL_MODULE
-	return module.Descriptor{
-		ID: ID, Version: "1", Schema: "example", Dependencies: []string{module.BaseID},
-		Runtimes: []string{"example-runner"}, Migrations: migrations,
-		Services:      []module.Service{module.Bind[testapi.ExampleServiceHTTPServer](&testapi.ExampleService_ServiceDesc, testapi.RegisterExampleServiceHTTPServer, &lookup{service: labels})},
-		Tasks:         []module.Task{{ID: "example.lookup", Category: category, Handle: handle}},
-		Subscriptions: []module.Subscription{{ID: "example.labels", Event: "labels.changed", Category: category, Handle: handle}},
-		Permissions:   []string{"example.read"},
-		Contributions: []module.Contribution{{ID: "example.labels", Version: "1", Slot: "ui.menu", Title: "Labels", Order: 10, Permission: "example.read"}},
-	}
+	d := module.MustLoad(migrations)
+	d.Runtimes = []string{"example-runner"}
+	d.Services = []module.Service{module.Bind[testapi.ExampleServiceHTTPServer](&testapi.ExampleService_ServiceDesc, testapi.RegisterExampleServiceHTTPServer, &lookup{service: labels})}
+	d.Tasks = []module.Task{{ID: "example.lookup", Category: category, Handle: handle}}
+	d.Subscriptions = []module.Subscription{{ID: "example.labels", Event: "labels.changed", Category: category, Handle: handle}}
+	d.Permissions = []string{"example.read"}
+	d.Contributions = []module.Contribution{{ID: "example.labels", Version: "1", Slot: "ui.menu", Title: "Labels", Order: 10, Permission: "example.read"}}
+	return d
 }

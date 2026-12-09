@@ -1,17 +1,13 @@
+//go:build !things_required
+
 package main
 
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	platformv1 "github.com/WenshuaiDev/things/api/gen/go/things/platform/v1"
 	"github.com/WenshuaiDev/things/internal/kernel/module"
@@ -22,8 +18,6 @@ import (
 	"github.com/WenshuaiDev/things/internal/modules/example/testapi"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
-	health "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -55,115 +49,6 @@ func exampleAssembly(record func(string)) []module.Descriptor {
 	d := example.Descriptor(service.Service{Labels: data.Labels{"P01": "North"}}, record)
 	d.Dependencies = append(d.Dependencies, "project-registry")
 	return append(descriptors, d)
-}
-
-func mustAssemble(t *testing.T, descriptors []module.Descriptor) *registry.Assembly {
-	t.Helper()
-	a, err := registry.New(descriptors...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
-}
-
-type clients struct {
-	base string
-	rpc  *grpc.ClientConn
-}
-
-func serveIndex(t *testing.T, index *registry.Registry) clients {
-	t.Helper()
-	r := newRole("api", slog.Default())
-	r.index.Store(index)
-	h, g := apiServers("127.0.0.1:0", "127.0.0.1:0", index, r, false)
-	httpServer := httptest.NewServer(h)
-	t.Cleanup(httpServer.Close)
-	endpoint, err := g.Endpoint()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stopped := make(chan error, 1)
-	go func() { stopped <- g.Start(context.Background()) }()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := g.Stop(ctx); err != nil {
-			t.Error(err)
-		}
-		select {
-		case err := <-stopped:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-ctx.Done():
-			t.Error(ctx.Err())
-		}
-	})
-	conn, err := grpc.NewClient(endpoint.Host, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	return clients{httpServer.URL, conn}
-}
-
-func request(t *testing.T, url, method string, want int) []byte {
-	t.Helper()
-	var body io.Reader
-	if method == http.MethodPost {
-		body = strings.NewReader("{}")
-	}
-	req, err := http.NewRequestWithContext(t.Context(), method, url, body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	b, err := io.ReadAll(res.Body)
-	if err != nil || res.StatusCode != want {
-		t.Fatalf("%s %s: status=%d want=%d body=%s err=%v", method, url, res.StatusCode, want, b, err)
-	}
-	return b
-}
-
-func checkRelease(t *testing.T, index *registry.Registry) {
-	t.Helper()
-	report := index.Report("")
-	var ids []string
-	for _, s := range report.Modules {
-		ids = append(ids, s.ID)
-		if !s.Required {
-			t.Fatalf("unexpected optional module %+v", s)
-		}
-	}
-	slices.Sort(ids)
-	if !slices.Equal(ids, []string{"basic-alarm", "data-link", "platform-base", "program-stats", "project-registry"}) || len(report.Contributions) != 0 {
-		t.Fatalf("release report %+v", report)
-	}
-	c := serveIndex(t, index)
-	reply, err := health.NewHealthClient(c.rpc).Check(t.Context(), &health.HealthCheckRequest{})
-	if err != nil || reply.GetStatus() != health.HealthCheckResponse_SERVING {
-		t.Fatalf("transport health: %v, %v", reply, err)
-	}
-	request(t, c.base+"/test/v1/labels/P01", "GET", 404)
-	_, err = testapi.NewExampleServiceClient(c.rpc).Lookup(t.Context(), &testapi.LabelRequest{Code: "P01"})
-	if status.Code(err) != codes.Unimplemented {
-		t.Fatalf("missing gRPC service: %v", err)
-	}
-	request(t, c.base+"/api/ui/v1/platform/version", "GET", 200)
-	if err := index.RunTask(t.Context(), "example.lookup", nil); err == nil || len(index.Subscribers("labels.changed")) != 0 {
-		t.Fatal("example present in release")
-	}
-}
-
-func TestReleaseAssembly(t *testing.T) {
-	checkRelease(t, mustAssemble(t, releaseModules()).Compiled(registry.Conditions{}))
 }
 
 func TestRegistryConditions(t *testing.T) {

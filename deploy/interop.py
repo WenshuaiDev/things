@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
+import grpc
 import yaml
 
 
@@ -66,7 +67,26 @@ def check_client(label, command, expected, env=None):
     print(f"{label} -> {json.dumps(result)}", flush=True)
 
 
-def run(clients, extra):
+def check_absent_example():
+    try:
+        urllib.request.urlopen(f"http://{HTTP}/test/v1/labels/P01", timeout=2).close()
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+    else:
+        raise ValueError("Required-only binary exposed the example HTTP route")
+    with grpc.insecure_channel(GRPC) as channel:
+        try:
+            channel.unary_unary("/things.test.v1.ExampleService/Lookup")(b"", timeout=3)
+        except grpc.RpcError as exc:
+            if exc.code() != grpc.StatusCode.UNIMPLEMENTED:
+                raise
+        else:
+            raise ValueError("Required-only binary exposed the example gRPC service")
+    print("Required-only binary: example HTTP 404, gRPC UNIMPLEMENTED.", flush=True)
+
+
+def run(clients, extra, required_only):
     ts_client = clients / "web/examples/version.mts"
     subprocess.run(["tsc", "--noEmit", "--strict", "--skipLibCheck", "--target", "es2022",
                     "--module", "nodenext", "--allowImportingTsExtensions",
@@ -77,6 +97,8 @@ def run(clients, extra):
     server = subprocess.Popen([BINARY, "server", "--http-addr", HTTP, "--grpc-addr", GRPC])
     try:
         check_openapi(server, {**expected, **extra})
+        if required_only:
+            check_absent_example()
         check_client("TypeScript HTTP", ["node", ts_client, f"http://{HTTP}"], expected)
         pythonpath = os.pathsep.join([str(clients / "api/gen/python"), os.environ["PYTHONPATH"]])
         check_client("Python gRPC", [sys.executable, clients / "runner/examples/version.py", GRPC],
@@ -97,5 +119,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clients", type=Path, default=Path.cwd(), help="checkout containing client code")
     parser.add_argument("--expect-extra", type=json.loads, default={}, help="additional expected JSON fields")
+    parser.add_argument("--required-only", action="store_true", help="verify that example endpoints are absent")
     args = parser.parse_args()
-    run(args.clients.resolve(), args.expect_extra)
+    run(args.clients.resolve(), args.expect_extra, args.required_only)

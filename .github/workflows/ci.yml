@@ -43,7 +43,7 @@ jobs:
         run: |
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           ./dev fetch-inputs
-      - name: Verify and package without network access
+      - name: Verify module boundaries and package without network access
         run: ./dev "$MODE"
       - name: Exercise packaged migrations and all real middleware contracts
         run: ./dev test-integration ".bin/dist/platform-${REVISION}-linux-${{ matrix.arch }}.tar.gz"

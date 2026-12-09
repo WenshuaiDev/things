@@ -1,0 +1,6 @@
+{
+  "id": "platform-base",
+  "version": "1",
+  "required": true,
+  "schema": "platform"
+}

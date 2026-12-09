@@ -3,5 +3,5 @@ package platform
 
 import "embed"
 
-//go:embed migrations/*.sql
+//go:embed module.json migrations/*.sql
 var files embed.FS
